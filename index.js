@@ -144,6 +144,7 @@ const inspeksi_coating_point_periode_department = require("./model/qc/inspeksi/c
 const inspeksiFinal = require("./model/qc/inspeksi/final/inspeksiFinalModel");
 const inspeksiFinalpoint = require("./model/qc/inspeksi/final/inspeksiFinalPoint");
 const inspeksiFinalSub = require("./model/qc/inspeksi/final/inspeksiFinalSubModel");
+const inspeksiFinalHistory = require("./model/qc/inspeksi/final/inspeksiFinalHistoryModel");
 
 const inspeksiOutsourcingBj = require("./model/qc/inspeksi/outsourcingBJ/inspeksiOutsourcingBJModel");
 const inspeksiOutsourcingBJpoint = require("./model/qc/inspeksi/outsourcingBJ/inspeksiOutsourcingBjPoint");
@@ -189,6 +190,7 @@ const masterSP = require("./model/masterData/hr/masterSPModel");
 
 // absen hr
 const absenModel = require("./model/hr/absenModel");
+const absenCheckInOutLog = require("./model/hr/absenCheckInOutLogModel");
 const outstandingAbsen = require("./model/hr/outstanding/outstandingAbsen/outstandingAbsenModel");
 const outstandingKaryawan = require("./model/hr/outstanding/outstandingKaryawan/outstandingKaryawanModel");
 

@@ -46,11 +46,23 @@ const NcrTicketController = {
         id_pelapor_p1,
         tanggal,
         department,
+        id_department,
         bagian_tiket,
         tipe_ncr,
         page,
         limit,
       } = req.query;
+
+      // id_department boleh lebih dari satu: ?id_department=2,27
+      let idDepartment = [];
+      if (id_department) {
+        idDepartment = String(id_department)
+          .split(",")
+          .map((v) => Number(v.trim()))
+          .filter((v) => Number.isInteger(v));
+        if (!idDepartment.length)
+          return res.status(400).json({ msg: "id_department tidak valid" });
+      }
       const id = req.params.id;
       const offset = (parseInt(page) - 1) * parseInt(limit);
       let obj = {};
@@ -62,7 +74,20 @@ const NcrTicketController = {
             new Date(tanggal).setHours(23, 59, 59, 999),
           ],
         };
-      if (department) obj.department = department;
+      // tiket yang punya department tersebut di data_department.
+      // lewat subquery (bukan where di include) supaya data_department yang
+      // dikembalikan tetap lengkap, bukan hanya department yang difilter.
+      if (department || idDepartment.length) {
+        const kondisi = [];
+        if (idDepartment.length)
+          kondisi.push(`id_department IN (${idDepartment.join(",")})`);
+        if (department) kondisi.push(`department = ${db.escape(department)}`);
+        obj.id = {
+          [Op.in]: db.literal(
+            `(SELECT id_ncr_tiket FROM \`${NcrDepartment.getTableName()}\` WHERE ${kondisi.join(" AND ")})`,
+          ),
+        };
+      }
       if (bagian_tiket) obj.bagian_tiket = bagian_tiket;
       if (id_user) obj.id_pelapor = id_user;
       if (id_pelapor_p1) obj.id_pelapor_p1 = id_pelapor_p1;

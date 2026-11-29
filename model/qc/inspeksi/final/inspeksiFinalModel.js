@@ -86,6 +86,12 @@ const InspeksiFinal = db.define(
       type: DataTypes.STRING,
       defaultValue: "",
     },
+    // NULL = belum disubmit / data lama sebelum alur approval
+    // waiting | approved | rejected (atasan) | rejected fg (incoming barang jadi)
+    status_approval: {
+      type: DataTypes.STRING(20),
+      allowNull: true,
+    },
     waktu_mulai: {
       type: DataTypes.DATE,
       allowNull: true,
