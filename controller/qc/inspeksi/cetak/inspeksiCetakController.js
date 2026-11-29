@@ -7,6 +7,7 @@ const InspeksiCetakPeriode = require("../../../../model/qc/inspeksi/cetak/inspek
 const InspeksiCetakPeriodePoint = require("../../../../model/qc/inspeksi/cetak/inspeksiCetakPeriodePointModel");
 const InspeksiCetakPeriodeDefect = require("../../../../model/qc/inspeksi/cetak/inspeksiCetakPeriodeDefectModel");
 const InspeksiCetakPeriodeDefectDepartment = require("../../../../model/qc/inspeksi/cetak/inspeksiCetakPeriodeDefectDeparmentMOdel");
+const InspeksiCetakPeriodeDensity = require("../../../../model/qc/inspeksi/cetak/inspeksiCetakPeriodeDensityModel");
 const User = require("../../../../model/userModel");
 const axios = require("axios");
 const https = require("https");
@@ -131,6 +132,14 @@ const inspeksiCetakController = {
                     {
                       model: InspeksiCetakPeriodeDefect,
                       as: "inspeksi_cetak_periode_defect",
+                    },
+                    {
+                      // separate: query sendiri, supaya tidak dikalikan
+                      // dengan jumlah defect di join yang sama
+                      model: InspeksiCetakPeriodeDensity,
+                      as: "inspeksi_cetak_periode_density",
+                      separate: true,
+                      order: [["id", "ASC"]],
                     },
                   ],
                 },

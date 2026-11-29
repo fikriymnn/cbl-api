@@ -6,6 +6,8 @@ const InspeksiCetakPeriodePoint = require("../../../../model/qc/inspeksi/cetak/i
 const InspeksiCetakPeriodeDefect = require("../../../../model/qc/inspeksi/cetak/inspeksiCetakPeriodeDefectModel");
 const MasterKodeMasalahCetak = require("../../../../model/masterData/qc/inspeksi/masterKodeMasalahCetakModel");
 const InspeksiCetakPeriodeDefectDepartment = require("../../../../model/qc/inspeksi/cetak/inspeksiCetakPeriodeDefectDeparmentMOdel");
+const InspeksiCetakPeriodeDensity = require("../../../../model/qc/inspeksi/cetak/inspeksiCetakPeriodeDensityModel");
+const db = require("../../../../config/database");
 const User = require("../../../../model/userModel");
 const axios = require("axios");
 
@@ -42,6 +44,7 @@ const inspeksiCetakPeriodepointController = {
       jumlah_sampling,
       eye_c,
       data_defect,
+      data_density,
     } = req.body;
     if (
       !lama_pengerjaan ||
@@ -51,14 +54,47 @@ const inspeksiCetakPeriodepointController = {
       data_defect.length == 0
     )
       return res.status(400).json({ msg: "Incomplite Data" });
-    try {
-      for (let i = 0; i < data_defect.length; i++) {
-        if (data_defect[i].hasil == null)
-          return res.status(400).json({
-            msg: `data defect dengan kode ${data_defect[i].kode} wajib di isi`,
-          });
-      }
 
+    for (let i = 0; i < data_defect.length; i++) {
+      if (data_defect[i].hasil == null)
+        return res.status(400).json({
+          msg: `data defect dengan kode ${data_defect[i].kode} wajib di isi`,
+        });
+    }
+
+    // density opsional. Tidak dikirim = density point ini tidak diubah,
+    // array (boleh kosong) = density point ini diganti dengan isi array
+    let listDensity = null;
+    if (data_density !== undefined && data_density !== null) {
+      if (!Array.isArray(data_density))
+        return res.status(400).json({ msg: "data_density harus berupa array" });
+      listDensity = [];
+      for (let i = 0; i < data_density.length; i++) {
+        const colorName = String(data_density[i]?.color_name ?? "").trim();
+        const density = data_density[i]?.density;
+        if (!colorName)
+          return res.status(400).json({
+            msg: `color_name density baris ke-${i + 1} wajib di isi`,
+          });
+        if (
+          density === "" ||
+          density === null ||
+          density === undefined ||
+          !Number.isFinite(Number(density))
+        )
+          return res.status(400).json({
+            msg: `density untuk warna ${colorName} harus berupa angka`,
+          });
+        listDensity.push({
+          id_inspeksi_cetak_periode_point: _id,
+          color_name: colorName,
+          density: Number(density),
+        });
+      }
+    }
+
+    const t = await db.transaction();
+    try {
       for (let index = 0; index < data_defect.length; index++) {
         await InspeksiCetakPeriodeDefect.update(
           {
@@ -69,7 +105,7 @@ const inspeksiCetakPeriodepointController = {
             masalah_lkh: data_defect[index].masalah_lkh,
             file: data_defect[index].file,
           },
-          { where: { id: data_defect[index].id } }
+          { where: { id: data_defect[index].id }, transaction: t }
         );
       }
       await InspeksiCetakPeriodePoint.update(
@@ -82,10 +118,24 @@ const inspeksiCetakPeriodepointController = {
           jumlah_sampling,
           eye_c,
         },
-        { where: { id: _id } }
+        { where: { id: _id }, transaction: t }
       );
+
+      if (listDensity) {
+        await InspeksiCetakPeriodeDensity.destroy({
+          where: { id_inspeksi_cetak_periode_point: _id },
+          transaction: t,
+        });
+        if (listDensity.length)
+          await InspeksiCetakPeriodeDensity.bulkCreate(listDensity, {
+            transaction: t,
+          });
+      }
+
+      await t.commit();
       res.status(200).json({ msg: "Stop Successful" });
     } catch (error) {
+      await t.rollback();
       return res.status(400).json({ msg: error.message });
     }
   },
@@ -167,6 +217,9 @@ const inspeksiCetakPeriodepointController = {
   deleteInspeksiCetakPeriodePoint: async (req, res) => {
     const _id = req.params.id;
     try {
+      await InspeksiCetakPeriodeDensity.destroy({
+        where: { id_inspeksi_cetak_periode_point: _id },
+      });
       await InspeksiCetakPeriodePoint.destroy({ where: { id: _id } });
 
       res.status(200).json({ msg: "Delete Successful" });

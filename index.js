@@ -89,6 +89,7 @@ const inspeksiCetakAwalPoint = require("./model/qc/inspeksi/cetak/inspeksiCetakA
 const inspeksiCetakPeriode = require("./model/qc/inspeksi/cetak/inspeksiCetakPeriodeModel");
 const inspeksiCetakPeriodePoint = require("./model/qc/inspeksi/cetak/inspeksiCetakPeriodePointModel");
 const inspeksiCetakPeriodeDefect = require("./model/qc/inspeksi/cetak/inspeksiCetakPeriodeDefectModel");
+const inspeksiCetakPeriodeDensity = require("./model/qc/inspeksi/cetak/inspeksiCetakPeriodeDensityModel");
 const inspeksiCetakPeriodeDefectDepartment = require("./model/qc/inspeksi/cetak/inspeksiCetakPeriodeDefectDeparmentMOdel");
 
 const inspeksiPond = require("./model/qc/inspeksi/pond/inspeksiPondModel");
