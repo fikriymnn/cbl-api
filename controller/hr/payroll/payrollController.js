@@ -15,6 +15,9 @@ const KaryawanPotongan = require("../../../model/hr/karyawan/karyawanPotonganMod
 const masterShift = require("../../../model/masterData/hr/masterShift/masterShiftModel");
 const masterIstirahat = require("../../../model/masterData/hr/masterShift/masterIstirahatModel");
 const { Op, fn, col, literal, Sequelize } = require("sequelize");
+const {
+  validasiTipePayroll,
+} = require("../../../helper/payrollMingguanHelper");
 
 const payrollController = {
   getPayroll: async (req, res) => {
@@ -116,12 +119,24 @@ const payrollController = {
   },
 
   getPayrollAll: async (req, res) => {
-    const { startDate, endDate } = req.query;
+    const { startDate, endDate, tipe_penggajian, tipe_karyawan } = req.query;
+
+    // filter tipe opsional (kosong = semua tipe, perilaku lama)
+    const errorTipe = validasiTipePayroll(
+      tipe_penggajian,
+      tipe_karyawan,
+      false,
+    );
+    if (errorTipe) return res.status(400).json({ msg: errorTipe });
+
+    const filterTipe = {};
+    if (tipe_penggajian) filterTipe.tipe_penggajian = tipe_penggajian;
+    if (tipe_karyawan) filterTipe.tipe_karyawan = tipe_karyawan;
 
     try {
       // 1. Ambil semua data karyawan + data yang diperlukan dalam satu query
       const dataKaryawan = await BiodataKaryawan.findAll({
-        where: { id_grade: { [Op.ne]: null }, is_active: true },
+        where: { id_grade: { [Op.ne]: null }, is_active: true, ...filterTipe },
         include: [
           {
             model: KaryawanPotongan,
@@ -224,6 +239,8 @@ const payrollController = {
       let dataResult = {
         periode_dari: startDate,
         periode_sampai: endDate,
+        tipe_penggajian: tipe_penggajian || null,
+        tipe_karyawan: tipe_karyawan || null,
         total: 0,
         detail: [],
       };
@@ -231,6 +248,7 @@ const payrollController = {
       // //ambil data dari absensi
       const absenResult = await getAbsensiFunction(startDate, endDate, {
         id_grade: { [Op.ne]: null },
+        ...filterTipe,
       });
 
       for (let i = 0; i < dataKaryawan.length; i++) {
@@ -801,6 +819,7 @@ const hitungPayroll = async (
         //perhitungan tunjangan uang kopi untuk karyawan bulanan
         if (
           (tipePenggajianKaryawan === "bulanan" &&
+            tipeKaryawan === "produksi" &&
             absen.status_absen === "masuk" &&
             (absen.status_keluar === "Keluar" ||
               absen.status_keluar === "Pulang Cepat" ||

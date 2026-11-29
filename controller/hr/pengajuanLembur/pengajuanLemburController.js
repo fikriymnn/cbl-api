@@ -441,6 +441,23 @@ const PengajuanLemburController = {
       if (alasan_lembur) obj.alasan_lembur = alasan_lembur;
       if (target_lembur) obj.target_lembur = target_lembur;
 
+      if (lama_lembur) {
+        const dataPengajuanLembur = await PengajuanLembur.findByPk(_id, {
+          transaction: t,
+        });
+        if (!dataPengajuanLembur) {
+          await t.rollback();
+          return res.status(404).json({ msg: "data tidak di temukan" });
+        }
+        // lama_lembur_aktual = jam SPL yang dibandingkan dengan absen
+        // (helper/absenFunction.js generateDailyLembur). Kalau tidak ikut
+        // diubah, SPL yang diedit tetap dianggap tidak sesuai dengan absen.
+        // Ketidaksesuaian yang sudah approved tidak disentuh: aktual di sana
+        // sudah keputusan final (sesuai absen / sesuai SPL).
+        if (dataPengajuanLembur.status_ketidaksesuaian !== "approved")
+          obj.lama_lembur_aktual = lama_lembur;
+      }
+
       await PengajuanLembur.update(obj, {
         where: { id: _id },
         transaction: t,
@@ -620,6 +637,18 @@ const PengajuanLemburController = {
       if (!dataPengajuanLembur) {
         await t.rollback();
         return res.status(404).json({ msg: "data tidak di temukan" });
+      }
+
+      // jam absen sama dengan SPL = tidak ada ketidaksesuaian
+      if (
+        lama_lembur_absen != null &&
+        lama_lembur_absen !== "" &&
+        Number(lama_lembur_absen) === Number(dataPengajuanLembur.lama_lembur)
+      ) {
+        await t.rollback();
+        return res.status(400).json({
+          msg: `Lama lembur absen (${lama_lembur_absen} jam) sama dengan SPL (${dataPengajuanLembur.lama_lembur} jam), tidak perlu pengajuan ketidaksesuaian`,
+        });
       }
 
       let lamaLemburAktual = dataPengajuanLembur.lama_lembur_aktual;

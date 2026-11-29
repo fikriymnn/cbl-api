@@ -11,6 +11,7 @@ const MasterProduk = require("../../../../model/masterData/marketing/masterProdu
 const MasterHargaPengiriman = require("../../../../model/masterData/marketing/masterHargaPengirimanModel");
 const Users = require("../../../../model/userModel");
 const InspeksiFinal = require("../../../../model/qc/inspeksi/final/inspeksiFinalModel");
+const InspeksiFinalHistory = require("../../../../model/qc/inspeksi/final/inspeksiFinalHistoryModel");
 const GudangFinishGoodService = require("../../gudangFinishGood/service/gudangFinishGoodService");
 const MutasiBarangFinishGoodService = require("../../mutasiBarangFinishGood/service/mutasiBarangFinishGoodService");
 
@@ -195,7 +196,7 @@ const IncomingBarangJadiService = {
       //     };
       //   }
 
-      await IncomingBarangJadi.create(
+      const dataIncoming = await IncomingBarangJadi.create(
         {
           id_jo: id_jo,
           id_jo_done: id_jo_done,
@@ -222,6 +223,7 @@ const IncomingBarangJadiService = {
         status_code: 200,
         success: true,
         message: "create success",
+        id: dataIncoming.id,
       };
     } catch (error) {
       if (!transaction) await t.rollback();
@@ -238,9 +240,13 @@ const IncomingBarangJadiService = {
     const t = transaction || (await db.transaction());
 
     try {
-      //cek data jo
-      const dataIncomingBarangJadi = await IncomingBarangJadi.findByPk(id);
+      //cek data incoming + LOCK baris ini sampai transaksi selesai
+      const dataIncomingBarangJadi = await IncomingBarangJadi.findByPk(id, {
+        transaction: t,
+        lock: t.LOCK.UPDATE,
+      });
       if (!dataIncomingBarangJadi) {
+        if (!transaction) await t.rollback();
         return {
           status_code: 404,
           success: false,
@@ -248,16 +254,51 @@ const IncomingBarangJadiService = {
         };
       }
 
+      // guard: hanya data yang belum diproses (approve / reject)
+      if (dataIncomingBarangJadi.status !== "progress") {
+        if (!transaction) await t.rollback();
+        return {
+          status_code: 409,
+          success: false,
+          message: `Data sudah di${dataIncomingBarangJadi.status} sebelumnya`,
+        };
+      }
+
+      if (!dataIncomingBarangJadi.id_final_inspeksi) {
+        if (!transaction) await t.rollback();
+        return {
+          status_code: 400,
+          success: false,
+          message: "Data inspeksi final tidak ditemukan, tidak bisa dikembalikan ke QC",
+        };
+      }
+
       const dataJoDone = await JobOrderDone.findByPk(
         dataIncomingBarangJadi.id_jo_done,
+        { transaction: t },
       );
       if (!dataJoDone) {
+        if (!transaction) await t.rollback();
         return {
           status_code: 404,
           success: false,
           message: "Data Jo Done Tidak Ditemukan",
         };
       }
+
+      const dataFinal = await InspeksiFinal.findByPk(
+        dataIncomingBarangJadi.id_final_inspeksi,
+        { transaction: t },
+      );
+      if (!dataFinal) {
+        if (!transaction) await t.rollback();
+        return {
+          status_code: 404,
+          success: false,
+          message: "Data inspeksi final tidak ditemukan",
+        };
+      }
+
       await IncomingBarangJadi.update(
         {
           note_user: note_user,
@@ -268,22 +309,41 @@ const IncomingBarangJadiService = {
         { where: { id: id }, transaction: t },
       );
 
+      // reject FG kembali ke QC (bukan ke produksi): JO done kembali ke
+      // status "check qc" supaya saat inspeksi final di-approve lagi,
+      // incoming barang jadi baru bisa dibuat. qty_kirim & is_jo_done tetap,
+      // karena barangnya sama dan masih di QC.
       await JobOrderDone.update(
         {
-          is_jo_done: false,
           status: "progress",
-          status_proses: "reject fg",
-          qty_kirim: dataJoDone.qty_kirim - dataIncomingBarangJadi.jumlah_qty,
+          status_proses: "check qc",
         },
         { where: { id: dataJoDone.id }, transaction: t },
       );
 
+      // inspeksi final dibuka lagi untuk dikerjakan ulang oleh QC
       await InspeksiFinal.update(
-        { status_fg: "rejected" },
         {
-          where: { id: dataIncomingBarangJadi.id_final_inspeksi },
+          status_fg: "rejected",
+          bagian_tiket: "incoming",
+          status_approval: "rejected fg",
+        },
+        {
+          where: { id: dataFinal.id },
           transaction: t,
         },
+      );
+
+      await InspeksiFinalHistory.create(
+        {
+          id_inspeksi_final: dataFinal.id,
+          aksi: "reject fg",
+          status_inspeksi: dataFinal.status,
+          note: note_user || null,
+          id_user: id_user,
+          id_incoming_barang_jadi: dataIncomingBarangJadi.id,
+        },
+        { transaction: t },
       );
       if (!transaction) await t.commit();
       return {
@@ -321,13 +381,13 @@ const IncomingBarangJadiService = {
         };
       }
 
-      // guard: kalau sudah approved, request kedua berhenti di sini
-      if (dataIncomingBarangJadi.status === "approved") {
+      // guard: kalau sudah approved / rejected, request berikutnya berhenti di sini
+      if (dataIncomingBarangJadi.status !== "progress") {
         if (!transaction) await t.rollback();
         return {
           status_code: 409,
           success: false,
-          message: "Data sudah diapprove sebelumnya",
+          message: `Data sudah di${dataIncomingBarangJadi.status} sebelumnya`,
         };
       }
 

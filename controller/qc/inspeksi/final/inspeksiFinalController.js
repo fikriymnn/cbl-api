@@ -3,6 +3,7 @@ const InspeksiMasterSubFinal = require("../../../../model/masterData/qc/inspeksi
 const InspeksiFinal = require("../../../../model/qc/inspeksi/final/inspeksiFinalModel");
 const InspeksiFinalPoint = require("../../../../model/qc/inspeksi/final/inspeksiFinalPoint");
 const InspeksiFinalSub = require("../../../../model/qc/inspeksi/final/inspeksiFinalSubModel");
+const InspeksiFinalHistory = require("../../../../model/qc/inspeksi/final/inspeksiFinalHistoryModel");
 const User = require("../../../../model/userModel");
 const MasterKodeDoc = require("../../../../model/masterData/qc/inspeksi/masterKodeDocModel");
 const { Op } = require("sequelize");
@@ -25,21 +26,35 @@ const inspeksiFinalController = {
         search,
         start_date,
         end_date,
+        status_approval,
       } = req.query;
       const { id } = req.params;
       const offset = (parseInt(page) - 1) * parseInt(limit);
       let obj = {};
       if (status) obj.status = status;
       if (bagian_tiket) obj.bagian_tiket = bagian_tiket;
+      if (status_approval) obj.status_approval = status_approval;
+      // ditambahkan ke obj (bukan menimpa) supaya filter lain tetap berlaku
       if (search)
-        obj = {
-          [Op.or]: [
-            { no_jo: { [Op.like]: `%${search}%` } },
-            { no_io: { [Op.like]: `%${search}%` } },
-            { nama_produk: { [Op.like]: `%${search}%` } },
-            { customer: { [Op.like]: `%${search}%` } },
-          ],
-        };
+        obj[Op.or] = [
+          { no_jo: { [Op.like]: `%${search}%` } },
+          { no_io: { [Op.like]: `%${search}%` } },
+          { nama_produk: { [Op.like]: `%${search}%` } },
+          { customer: { [Op.like]: `%${search}%` } },
+        ];
+
+      // histori approval, urut dari yang paling lama
+      const includeHistory = (denganSnapshot) => ({
+        model: InspeksiFinalHistory,
+        as: "history",
+        separate: true,
+        order: [
+          ["createdAt", "ASC"],
+          ["id", "ASC"],
+        ],
+        attributes: denganSnapshot ? undefined : { exclude: ["data_snapshot"] },
+        include: [{ model: User, as: "user", attributes: ["id", "nama"] }],
+      });
       if (start_date && end_date) {
         obj.createdAt = {
           [Op.between]: [
@@ -67,6 +82,7 @@ const inspeksiFinalController = {
             { model: InspeksiFinalSub, as: "inspeksi_final_sub" },
             { model: InspeksiFinalPoint, as: "inspeksi_final_point" },
             { model: User, as: "data_inspector" },
+            includeHistory(false),
           ],
         });
 
@@ -89,6 +105,7 @@ const inspeksiFinalController = {
             { model: InspeksiFinalSub, as: "inspeksi_final_sub" },
             { model: InspeksiFinalPoint, as: "inspeksi_final_point" },
             { model: User, as: "data_inspector" },
+            includeHistory(true),
           ],
         });
         return res.status(200).json({ data });
@@ -258,84 +275,110 @@ const inspeksiFinalController = {
     }
   },
 
+  // QC mengerjakan / merevisi inspeksi final. Hasilnya menunggu approval
+  // atasan dulu; incoming barang jadi baru dibuat saat approve.
   updateInspeksiFinal: async (req, res) => {
+    const { id } = req.params;
+    const {
+      no_pallet,
+      no_packing,
+      qty_packing,
+      inspeksi_final_point,
+      inspeksi_final_sub,
+      status,
+      catatan,
+      no_barcode,
+      lama_pengerjaan,
+      quantity_kirim_fg,
+    } = req.body;
+
+    if (!qty_packing)
+      return res.status(400).json({
+        statusCode: 400,
+        status: false,
+        msg: "QTY packing wajib di isi",
+      });
+    if (!no_packing)
+      return res.status(400).json({
+        statusCode: 400,
+        status: false,
+        msg: "No packing wajib di isi",
+      });
+    if (!catatan)
+      return res.status(400).json({
+        statusCode: 400,
+        status: false,
+        msg: "catatan wajib di isi",
+      });
+    if (!status)
+      return res.status(400).json({
+        statusCode: 400,
+        status: false,
+        msg: "Status wajib di isi",
+      });
+    if (!quantity_kirim_fg)
+      return res.status(400).json({
+        statusCode: 400,
+        status: false,
+        msg: "Quantity kirim FG wajib di isi",
+      });
+
+    const listPoint = Array.isArray(inspeksi_final_point)
+      ? inspeksi_final_point
+      : [];
+    const listSub = Array.isArray(inspeksi_final_sub) ? inspeksi_final_sub : [];
+
+    for (let i = 0; i < listPoint.length; i++) {
+      if (!listPoint[i].hasil)
+        return res.status(400).json({
+          statusCode: 400,
+          status: false,
+          msg: "Hasil wajib di isi",
+        });
+
+      if (!listPoint[i].qty)
+        return res.status(400).json({
+          statusCode: 400,
+          status: false,
+          msg: "QTY reject wajib di isi",
+        });
+    }
+
+    try {
+      const dataFinal = await InspeksiFinal.findByPk(id);
+      if (!dataFinal)
+        return res
+          .status(404)
+          .json({ msg: "Data inspeksi final tidak ditemukan" });
+      if (dataFinal.bagian_tiket !== "incoming")
+        return res.status(400).json({
+          statusCode: 400,
+          status: false,
+          msg:
+            dataFinal.bagian_tiket === "approval"
+              ? "Inspeksi final sedang menunggu approval atasan, tidak bisa diubah"
+              : "Inspeksi final sudah selesai, tidak bisa diubah",
+        });
+    } catch (err) {
+      return res.status(500).json({ msg: err.message });
+    }
+
+    //parse bilanagn qty_packing
+    const qtyPacking = parseInt(qty_packing);
+
+    //menghitung akar dari qty_packing
+    const qtyQuadrat = Math.sqrt(qtyPacking);
+    //membulatkan hasil dari akar
+    const qtyQuadratFix = Math.round(qtyQuadrat);
+    //penghitungan terakhir rumus
+    const JumlahPacking = qtyQuadratFix + 1;
+
+    const totalQtyReject = listPoint.reduce((total, item) => {
+      return total + parseInt(item.qty);
+    }, 0);
+
     const t = await db.transaction();
     try {
-      const { id } = req.params;
-      const {
-        no_pallet,
-        no_packing,
-        qty_packing,
-        inspeksi_final_point,
-        inspeksi_final_sub,
-        status,
-        catatan,
-        no_barcode,
-        lama_pengerjaan,
-        quantity_kirim_fg,
-      } = req.body;
-
-      if (!qty_packing)
-        return res.status(400).json({
-          statusCode: 400,
-          status: false,
-          msg: "QTY packing wajib di isi",
-        });
-      if (!no_packing)
-        return res.status(400).json({
-          statusCode: 400,
-          status: false,
-          msg: "No packing wajib di isi",
-        });
-      if (!catatan)
-        return res.status(400).json({
-          statusCode: 400,
-          status: false,
-          msg: "catatan wajib di isi",
-        });
-      if (!status)
-        return res.status(400).json({
-          statusCode: 400,
-          status: false,
-          msg: "Status wajib di isi",
-        });
-      if (!quantity_kirim_fg)
-        return res.status(400).json({
-          statusCode: 400,
-          status: false,
-          msg: "Quantity kirim FG wajib di isi",
-        });
-
-      for (let i = 0; i < inspeksi_final_point.length; i++) {
-        if (!inspeksi_final_point[i].hasil)
-          return res.status(400).json({
-            statusCode: 400,
-            status: false,
-            msg: "Hasil wajib di isi",
-          });
-
-        if (!inspeksi_final_point[i].qty)
-          return res.status(400).json({
-            statusCode: 400,
-            status: false,
-            msg: "QTY reject wajib di isi",
-          });
-      }
-
-      //parse bilanagn qty_packing
-      const qtyPacking = parseInt(qty_packing);
-
-      //menghitung akar dari qty_packing
-      const qtyQuadrat = Math.sqrt(qtyPacking);
-      //membulatkan hasil dari akar
-      const qtyQuadratFix = Math.round(qtyQuadrat);
-      //penghitungan terakhir rumus
-      const JumlahPacking = qtyQuadratFix + 1;
-
-      const totalQtyReject = inspeksi_final_point.reduce((total, item) => {
-        return total + parseInt(item.qty);
-      }, 0);
-
       const noDoc = await MasterKodeDoc.findByPk(14);
 
       await InspeksiFinal.update(
@@ -350,149 +393,61 @@ const inspeksiFinalController = {
           status,
           lama_pengerjaan,
           waktu_selesai: new Date(),
-          bagian_tiket: "history",
+          bagian_tiket: "approval",
+          status_approval: "waiting",
           no_doc: noDoc.kode,
           quantity_kirim_fg: quantity_kirim_fg,
         },
         { where: { id }, transaction: t },
       );
 
-      for (let i = 0; i < inspeksi_final_point.length; i++) {
+      // where ikut id_inspeksi_final supaya point / sub milik inspeksi lain
+      // tidak bisa ikut terubah
+      for (let i = 0; i < listPoint.length; i++) {
         await InspeksiFinalPoint.update(
           {
-            id_inspeksi_final: id,
-            hasil: inspeksi_final_point[i].hasil,
-            qty: inspeksi_final_point[i].qty,
+            hasil: listPoint[i].hasil,
+            qty: listPoint[i].qty,
           },
-          { where: { id: inspeksi_final_point[i].id }, transaction: t },
+          {
+            where: { id: listPoint[i].id, id_inspeksi_final: id },
+            transaction: t,
+          },
         );
       }
 
-      for (let i = 0; i < inspeksi_final_sub.length; i++) {
+      for (let i = 0; i < listSub.length; i++) {
         await InspeksiFinalSub.update(
           {
-            id_inspeksi_final: id,
             reject: totalQtyReject,
           },
-          { where: { id: inspeksi_final_sub[i].id }, transaction: t },
+          {
+            where: { id: listSub[i].id, id_inspeksi_final: id },
+            transaction: t,
+          },
         );
       }
 
-      //dimatikan untuk ke prod
-      const getInspeksiFinal = await InspeksiFinal.findByPk(id);
+      // simpan isi inspeksi saat submit, supaya isi sebelum direvisi tetap ada
+      const snapshot = await InspeksiFinal.findByPk(id, {
+        include: [
+          { model: InspeksiFinalSub, as: "inspeksi_final_sub" },
+          { model: InspeksiFinalPoint, as: "inspeksi_final_point" },
+        ],
+        transaction: t,
+      });
 
-      if (status == "bisa kirim" && getInspeksiFinal.id_jo != null) {
-        //create ke tabel delivery order
-        const dataListJoDone =
-          await ProduksiJoDoneService.getProduksiJoDoneService({
-            no_jo: getInspeksiFinal.no_jo,
-            status_proses: "check qc",
-          });
-
-        if (dataListJoDone.success === false) {
-          await t.rollback();
-
-          return res.status(400).json({
-            succes: false,
-            status_code: 400,
-            msg: dataListJoDone.message,
-          });
-        }
-        // const createIncomingBarangJadi =
-        //   await DeliveryOrderService.creteDeliveryOrderService({
-        //     id_jo: dataListJoDone.data[0].id_jo,
-        //     id_io: dataListJoDone.data[0].id_io,
-        //     id_so: dataListJoDone.data[0].id_so,
-        //     id_customer: dataListJoDone.data[0].id_customer,
-        //     id_produk: dataListJoDone.data[0].id_produk,
-        //     transaction: t,
-        //   });
-
-        // if (createIncomingBarangJadi.success === false) {
-        //   await t.rollback();
-
-        //   return res.status(400).json({
-        //     succes: false,
-        //     status_code: 400,
-        //     msg: createIncomingBarangJadi.message,
-        //   });
-        // }
-
-        //ini untuk ke prod jika sudah meeting
-        const createIncomingBarangJadi =
-          await IncomingBarangJadiService.creteIncomingBarangJadiService({
-            id_jo: dataListJoDone.data[0].id_jo,
-            id_jo_done: dataListJoDone.data[0].id,
-            id_io: dataListJoDone.data[0].id_io,
-            id_so: dataListJoDone.data[0].id_so,
-            id_customer: dataListJoDone.data[0].id_customer,
-            id_produk: dataListJoDone.data[0].id_produk,
-            id_final_inspeksi: id,
-            jumlah_qty: quantity_kirim_fg,
-            transaction: t,
-          });
-
-        if (createIncomingBarangJadi.success === false) {
-          await t.rollback();
-
-          return res.status(400).json({
-            succes: false,
-            status_code: 400,
-            msg: createIncomingBarangJadi.message,
-          });
-        }
-
-        const doneDeliveryOrder =
-          await ProduksiJoDoneService.doneProduksiJoDoneService({
-            id: dataListJoDone.data[0].id,
-            transaction: t,
-          });
-
-        if (doneDeliveryOrder.success === false) {
-          await t.rollback();
-
-          return res.status(400).json({
-            succes: false,
-            status_code: 400,
-            msg: doneDeliveryOrder.message,
-          });
-        }
-      } else if (
-        status == "tidak bisa di kirim" &&
-        getInspeksiFinal.id_jo != null
-      ) {
-        //create ke tabel delivery order
-        const dataListJoDone =
-          await ProduksiJoDoneService.getProduksiJoDoneService({
-            id_jo: getInspeksiFinal.id_jo,
-            status_proses: "check qc",
-          });
-
-        if (dataListJoDone.success === false) {
-          await t.rollback();
-
-          return res.status(400).json({
-            succes: false,
-            status_code: 400,
-            msg: dataListJoDone.message,
-          });
-        }
-        const rejectProduksiJoDone =
-          await ProduksiJoDoneService.rejectQcProduksiJoDoneService({
-            id: dataListJoDone.data[0].id,
-            transaction: t,
-          });
-
-        if (rejectProduksiJoDone.success === false) {
-          await t.rollback();
-
-          return res.status(400).json({
-            succes: false,
-            status_code: 400,
-            msg: rejectProduksiJoDone.message,
-          });
-        }
-      }
+      await InspeksiFinalHistory.create(
+        {
+          id_inspeksi_final: id,
+          aksi: "submit",
+          status_inspeksi: status,
+          note: catatan,
+          id_user: req.user.id,
+          data_snapshot: JSON.stringify(snapshot.toJSON()),
+        },
+        { transaction: t },
+      );
 
       await t.commit();
 
@@ -503,6 +458,218 @@ const inspeksiFinalController = {
       res.status(404).json({ msg: err.message });
     }
   },
+
+  // atasan approve: proses lanjutan (incoming barang jadi / reject ke produksi)
+  // yang dulu langsung jalan di updateInspeksiFinal sekarang jalan di sini
+  approveInspeksiFinal: async (req, res) => {
+    const { id } = req.params;
+    const { note } = req.body;
+
+    const t = await db.transaction();
+    try {
+      const dataFinal = await InspeksiFinal.findByPk(id, {
+        transaction: t,
+        lock: t.LOCK.UPDATE,
+      });
+      if (!dataFinal) {
+        await t.rollback();
+        return res
+          .status(404)
+          .json({ msg: "Data inspeksi final tidak ditemukan" });
+      }
+      if (
+        dataFinal.bagian_tiket !== "approval" ||
+        dataFinal.status_approval !== "waiting"
+      ) {
+        await t.rollback();
+        return res.status(400).json({
+          succes: false,
+          status_code: 400,
+          msg: "Inspeksi final tidak sedang menunggu approval",
+        });
+      }
+
+      const hasil = await prosesHasilInspeksi(dataFinal, t);
+      if (hasil.success === false) {
+        await t.rollback();
+        return res.status(400).json({
+          succes: false,
+          status_code: 400,
+          msg: hasil.message,
+        });
+      }
+
+      await InspeksiFinal.update(
+        {
+          bagian_tiket: "history",
+          status_approval: "approved",
+          // incoming barang jadi baru dibuat: status FG kembali menunggu
+          ...(hasil.id_incoming_barang_jadi ? { status_fg: "" } : {}),
+        },
+        { where: { id }, transaction: t },
+      );
+
+      await InspeksiFinalHistory.create(
+        {
+          id_inspeksi_final: id,
+          aksi: "approve",
+          status_inspeksi: dataFinal.status,
+          note: note || null,
+          id_user: req.user.id,
+          id_incoming_barang_jadi: hasil.id_incoming_barang_jadi,
+        },
+        { transaction: t },
+      );
+
+      await t.commit();
+      res.status(200).json({ msg: "Approve Successful" });
+    } catch (err) {
+      await t.rollback();
+      res.status(500).json({ msg: err.message });
+    }
+  },
+
+  // atasan reject: kembali ke QC, isi yang sudah dibuat bisa diedit lagi
+  rejectInspeksiFinal: async (req, res) => {
+    const { id } = req.params;
+    const { note } = req.body;
+
+    if (typeof note !== "string" || !note.trim())
+      return res.status(400).json({
+        statusCode: 400,
+        status: false,
+        msg: "Alasan reject (note) wajib di isi",
+      });
+
+    const t = await db.transaction();
+    try {
+      const dataFinal = await InspeksiFinal.findByPk(id, {
+        transaction: t,
+        lock: t.LOCK.UPDATE,
+      });
+      if (!dataFinal) {
+        await t.rollback();
+        return res
+          .status(404)
+          .json({ msg: "Data inspeksi final tidak ditemukan" });
+      }
+      if (
+        dataFinal.bagian_tiket !== "approval" ||
+        dataFinal.status_approval !== "waiting"
+      ) {
+        await t.rollback();
+        return res.status(400).json({
+          succes: false,
+          status_code: 400,
+          msg: "Inspeksi final tidak sedang menunggu approval",
+        });
+      }
+
+      await InspeksiFinal.update(
+        { bagian_tiket: "incoming", status_approval: "rejected" },
+        { where: { id }, transaction: t },
+      );
+
+      await InspeksiFinalHistory.create(
+        {
+          id_inspeksi_final: id,
+          aksi: "reject",
+          status_inspeksi: dataFinal.status,
+          note: note.trim(),
+          id_user: req.user.id,
+        },
+        { transaction: t },
+      );
+
+      await t.commit();
+      res.status(200).json({ msg: "Reject Successful" });
+    } catch (err) {
+      await t.rollback();
+      res.status(500).json({ msg: err.message });
+    }
+  },
+};
+
+// proses lanjutan setelah inspeksi final di-approve atasan:
+// - bisa kirim         -> buat incoming barang jadi + JO done selesai
+// - tidak bisa di kirim -> JO done di-reject ke produksi
+const prosesHasilInspeksi = async (dataFinal, t) => {
+  if (dataFinal.id_jo == null)
+    return { success: true, id_incoming_barang_jadi: null };
+
+  if (dataFinal.status == "bisa kirim") {
+    const dataListJoDone = await ProduksiJoDoneService.getProduksiJoDoneService(
+      {
+        no_jo: dataFinal.no_jo,
+        status_proses: "check qc",
+      },
+    );
+    if (dataListJoDone.success === false)
+      return { success: false, message: dataListJoDone.message };
+
+    const joDone = dataListJoDone.data[0];
+    if (!joDone)
+      return {
+        success: false,
+        message: `Data JO done ${dataFinal.no_jo} dengan status check qc tidak ditemukan`,
+      };
+
+    const createIncomingBarangJadi =
+      await IncomingBarangJadiService.creteIncomingBarangJadiService({
+        id_jo: joDone.id_jo,
+        id_jo_done: joDone.id,
+        id_io: joDone.id_io,
+        id_so: joDone.id_so,
+        id_customer: joDone.id_customer,
+        id_produk: joDone.id_produk,
+        id_final_inspeksi: dataFinal.id,
+        jumlah_qty: dataFinal.quantity_kirim_fg,
+        transaction: t,
+      });
+    if (createIncomingBarangJadi.success === false)
+      return { success: false, message: createIncomingBarangJadi.message };
+
+    const doneDeliveryOrder =
+      await ProduksiJoDoneService.doneProduksiJoDoneService({
+        id: joDone.id,
+        transaction: t,
+      });
+    if (doneDeliveryOrder.success === false)
+      return { success: false, message: doneDeliveryOrder.message };
+
+    return {
+      success: true,
+      id_incoming_barang_jadi: createIncomingBarangJadi.id,
+    };
+  }
+
+  if (dataFinal.status == "tidak bisa di kirim") {
+    const dataListJoDone = await ProduksiJoDoneService.getProduksiJoDoneService(
+      {
+        id_jo: dataFinal.id_jo,
+        status_proses: "check qc",
+      },
+    );
+    if (dataListJoDone.success === false)
+      return { success: false, message: dataListJoDone.message };
+
+    const joDone = dataListJoDone.data[0];
+    if (!joDone)
+      return {
+        success: false,
+        message: `Data JO done ${dataFinal.no_jo} dengan status check qc tidak ditemukan`,
+      };
+
+    const rejectProduksiJoDone =
+      await ProduksiJoDoneService.rejectQcProduksiJoDoneService({
+        id: joDone.id,
+        transaction: t,
+      });
+    if (rejectProduksiJoDone.success === false)
+      return { success: false, message: rejectProduksiJoDone.message };
+  }
+
+  return { success: true, id_incoming_barang_jadi: null };
 };
 
 module.exports = inspeksiFinalController;

@@ -25,4 +25,17 @@ router.put(
   inspeksiFinalController.updateInspeksiFinal
 );
 
+// approval atasan setelah QC selesai mengerjakan
+router.put(
+  "/qc/cs/inspeksiFinal/approve/:id",
+  auth,
+  inspeksiFinalController.approveInspeksiFinal
+);
+
+router.put(
+  "/qc/cs/inspeksiFinal/reject/:id",
+  auth,
+  inspeksiFinalController.rejectInspeksiFinal
+);
+
 module.exports = router;
