@@ -1,7 +1,161 @@
-const { Sequelize } = require("sequelize");
+const { Sequelize, Op } = require("sequelize");
 const MasalahSparepart = require("../../model/mtc/sparepartProblem");
+const MasterSparepart = require("../../model/masterData/masterSparepart");
+const MasterMesin = require("../../model/masterData/masterMesinModel");
+const StokSparepart = require("../../model/mtc/stokSparepart");
+const Ticket = require("../../model/maintenaceTicketModel");
+const TicketOs3 = require("../../model/maintenanceTicketOs3Model");
+const ProsesMtc = require("../../model/mtc/prosesMtc");
+const ProsesMtcOs3 = require("../../model/mtc/prosesMtcOs3");
+const Users = require("../../model/userModel");
 
 const MasalahSparepartController = {
+  // histori pergantian / service sparepart dari tiket maintenance (OS2 & OS3)
+  getHistoriPergantianSparepart: async (req, res) => {
+    const {
+      page = 1,
+      limit = 20,
+      id_ms_sparepart,
+      id_mesin, // mesin maintenance (ms_mesin)
+      id_tiket,
+      id_tiket_os3,
+      tipe_perbaikan, // "ganti" | "service"
+      status, // "incoming" (menunggu verifikasi QC) | "done"
+      sumber, // "os2" | "os3"
+      search, // nama sparepart lama / baru
+      start_date, // tgl_ganti
+      end_date,
+    } = req.query;
+
+    const where = {};
+    if (id_ms_sparepart) where.id_ms_sparepart = id_ms_sparepart;
+    if (id_tiket) where.id_tiket = id_tiket;
+    if (id_tiket_os3) where.id_tiket_os3 = id_tiket_os3;
+    if (status) where.status = status;
+    if (sumber === "os2") where.id_tiket_os3 = null;
+    if (sumber === "os3") where.id_tiket_os3 = { [Op.ne]: null };
+    // data lama tipe_perbaikan null = ganti
+    if (tipe_perbaikan === "service") where.tipe_perbaikan = "service";
+    if (tipe_perbaikan === "ganti")
+      where.tipe_perbaikan = { [Op.or]: [{ [Op.eq]: "ganti" }, { [Op.is]: null }] };
+    if (search) {
+      where[Op.or] = [
+        { nama_sparepart_sebelumnya: { [Op.like]: `%${search}%` } },
+        { nama_sparepart_baru: { [Op.like]: `%${search}%` } },
+      ];
+    }
+    if (start_date && end_date) {
+      where.tgl_ganti = {
+        [Op.between]: [
+          new Date(start_date).setHours(0, 0, 0, 0),
+          new Date(end_date).setHours(23, 59, 59, 999),
+        ],
+      };
+    }
+
+    const limitInt = Math.min(Math.max(parseInt(limit) || 20, 1), 200);
+    const pageInt = Math.max(parseInt(page) || 1, 1);
+    const includeUser = (as) => ({ model: Users, as, attributes: ["id", "nama"] });
+
+    const include = [
+      {
+        model: MasterSparepart,
+        as: "master_sparepart",
+        attributes: [
+          "id",
+          "kode",
+          "nama_sparepart",
+          "posisi_part",
+          "id_mesin",
+          "jenis_part",
+          "actual_umur",
+          "sisa_umur",
+        ],
+        // filter mesin lewat sparepart yang diganti
+        ...(id_mesin && { where: { id_mesin }, required: true }),
+        include: [
+          {
+            model: MasterMesin,
+            as: "mesin",
+            attributes: ["id", "nama_mesin", "kode_mesin"],
+          },
+        ],
+      },
+      {
+        model: StokSparepart,
+        as: "stok_sparepart",
+        attributes: ["id", "kode", "nama_sparepart", "grade", "umur_sparepart", "stok"],
+      },
+      {
+        model: Ticket,
+        as: "problem_sparepart",
+        attributes: [
+          "id",
+          "kode_ticket",
+          "no_jo",
+          "mesin",
+          "operator",
+          "nama_kendala",
+          "kode_lkh",
+          "bagian_mesin",
+          "createdAt",
+        ],
+      },
+      {
+        model: TicketOs3,
+        as: "problem_sparepart_os3",
+        attributes: ["id", "kode_ticket", "nama_mesin", "createdAt"],
+      },
+      {
+        model: ProsesMtc,
+        as: "proses_mtc",
+        attributes: ["id", "status_qc", "waktu_selesai"],
+        include: [includeUser("user_eksekutor"), includeUser("user_qc")],
+      },
+      {
+        model: ProsesMtcOs3,
+        as: "proses_mtc_os3",
+        attributes: ["id", "waktu_selesai"],
+        include: [includeUser("user_eksekutor")],
+      },
+    ];
+
+    try {
+      const { count, rows } = await MasalahSparepart.findAndCountAll({
+        where,
+        include,
+        distinct: true,
+        order: [
+          ["tgl_ganti", "DESC"],
+          ["id", "DESC"],
+        ],
+        limit: limitInt,
+        offset: (pageInt - 1) * limitInt,
+      });
+
+      const data = rows.map((row) => {
+        const plain = row.toJSON();
+        return {
+          ...plain,
+          tipe_perbaikan: plain.tipe_perbaikan || "ganti",
+          sumber: plain.id_tiket_os3 ? "os3" : "os2",
+        };
+      });
+
+      return res.status(200).json({
+        succes: true,
+        status_code: 200,
+        data,
+        total_data: count,
+        total_page: Math.ceil(count / limitInt),
+      });
+    } catch (error) {
+      return res
+        .status(500)
+        .json({ succes: false, status_code: 500, msg: error.message });
+    }
+  },
+
   getMasalahSparepart: async (req, res) => {
     try {
       const { id_tiket,
