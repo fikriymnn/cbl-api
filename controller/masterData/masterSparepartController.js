@@ -2,7 +2,6 @@ const { Op, Sequelize } = require("sequelize");
 const masterSparepart = require("../../model/masterData/masterSparepart");
 const masterMesin = require("../../model/masterData/masterMesinModel");
 const SparepartProblem = require("../../model/mtc/sparepartProblem");
-const KurangUmur = require("../../model/mtc/kurangUmurMesinModel");
 const StokSparepart = require("../../model/mtc/stokSparepart");
 
 const masterSparepartController = {
@@ -226,48 +225,6 @@ const masterSparepartController = {
     }
   },
 
-  kurangUmurMasterSparepart: async (req, res) => {
-    const { nama_mesin, jumlah } = req.body;
-    try {
-      const mesin = await masterMesin.findOne({
-        where: { nama_mesin: nama_mesin },
-      });
-
-      if (!mesin) {
-        res.status(200).json({ msg: "Mesin Tidak ditemukan" });
-      } else {
-        await KurangUmur.create({
-          id_mesin: mesin.id,
-          jumlah_dikurangi: jumlah,
-        });
-
-        await masterSparepart.update(
-          {
-            sisa_umur: Sequelize.literal(`sisa_umur - ${jumlah}`),
-          },
-          { where: { id_mesin: mesin.id } }
-        ),
-          res.status(201).json({ msg: "Sparepart kurang umur Successfuly" });
-      }
-    } catch (error) {
-      res.status(400).json({ msg: error.message });
-    }
-  },
-
-  kurangUmurMasterSparepartPerhari: async (req, res) => {
-    const { nama_mesin, jumlah } = req.body;
-    try {
-      await masterSparepart.update(
-        {
-          sisa_umur: Sequelize.literal(`sisa_umur - ${365000}`),
-        },
-        { where: {} }
-      ),
-        res.status(201).json({ msg: "Sparepart kurang umur Successfuly" });
-    } catch (error) {
-      res.status(400).json({ msg: error.message });
-    }
-  },
 };
 
 module.exports = masterSparepartController;

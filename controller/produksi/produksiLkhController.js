@@ -14,6 +14,9 @@ const JobOrderUserAction = require("../../model/ppic/jobOrder/joUserActionModel"
 const Users = require("../../model/userModel");
 const db = require("../../config/database");
 const soModel = require("../../model/marketing/so/soModel");
+const {
+  kurangUmurSparepartDariLkh,
+} = require("../mtc/service/kurangUmurSparepartService");
 
 const ProduksiLkhController = {
   getProduksiLkh: async (req, res) => {
@@ -238,6 +241,16 @@ const ProduksiLkhController = {
           { where: { id: finalResult.id }, transaction: t }
         );
       }
+
+      // kurangi umur sparepart mesin (mtc) sebesar baik + rusak_sebagian + rusak_total
+      // final result. finish ulang hanya menerapkan selisihnya.
+      await kurangUmurSparepartDariLkh({
+        id_produksi_lkh: checkData.id,
+        id_jo: checkData.id_jo,
+        no_jo: checkData.no_jo,
+        id_produksi_lkh_proses_final: finalResult ? finalResult.id : null,
+        transaction: t,
+      });
 
       await t.commit(),
         res

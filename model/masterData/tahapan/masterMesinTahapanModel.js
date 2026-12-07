@@ -1,5 +1,6 @@
 const { Sequelize } = require("sequelize");
 const db = require("../../../config/database");
+const MasterMesinMtc = require("../masterMesinModel");
 
 const { DataTypes } = Sequelize;
 
@@ -13,6 +14,16 @@ const MasterMesin = db.define(
     nama_mesin: {
       type: DataTypes.STRING,
       allowNull: false,
+    },
+    // mesin maintenance (ms_mesin) yang umur sparepart-nya dikurangi dari hasil LKH.
+    // null = tidak mengurangi umur sparepart mana pun
+    id_mesin_mtc: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+      references: {
+        model: MasterMesinMtc,
+        key: "id",
+      },
     },
     type_kapasitas: {
       type: DataTypes.STRING,
@@ -34,5 +45,10 @@ const MasterMesin = db.define(
     freezeTableName: true,
   }
 );
+
+MasterMesin.belongsTo(MasterMesinMtc, {
+  foreignKey: "id_mesin_mtc",
+  as: "mesin_mtc",
+});
 
 module.exports = MasterMesin;
