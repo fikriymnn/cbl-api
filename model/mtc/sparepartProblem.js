@@ -92,8 +92,9 @@ const SparepartProblem = db.define(
       allowNull: true,
     },
 
+    // "ganti" / "service" (null = data lama, dianggap ganti)
     tipe_perbaikan: {
-      type: DataTypes.DATE,
+      type: DataTypes.STRING(20),
       allowNull: true,
     },
     status: {

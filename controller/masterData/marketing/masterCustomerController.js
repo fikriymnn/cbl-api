@@ -6,6 +6,30 @@ const MasterHargaPengiriman = require("../../../model/masterData/marketing/maste
 const MasterMarketing = require("../../../model/masterData/marketing/masterMarketingModel");
 const db = require("../../../config/database");
 
+// inisial customer: 3 huruf (dijadikan kapital) dan unik antar customer.
+// return { value } jika valid / tidak dikirim, atau { error } jika tidak valid.
+const cekInisialCustomer = async (inisial, idCustomer = null) => {
+  if (inisial === undefined || inisial === null || inisial === "") {
+    return { value: undefined };
+  }
+  const value = String(inisial).trim().toUpperCase();
+  if (!/^[A-Z]{3}$/.test(value)) {
+    return { error: "inisial customer harus 3 huruf (A-Z)" };
+  }
+  const where = { inisial_customer: value };
+  if (idCustomer) where.id = { [Op.ne]: idCustomer };
+  const dipakai = await MasterCustomer.findOne({
+    attributes: ["id", "nama_customer"],
+    where,
+  });
+  if (dipakai) {
+    return {
+      error: `inisial customer ${value} sudah dipakai oleh ${dipakai.nama_customer}`,
+    };
+  }
+  return { value };
+};
+
 const MasterCustomerController = {
   getMasterCustomer: async (req, res) => {
     const _id = req.params.id;
@@ -20,6 +44,7 @@ const MasterCustomerController = {
           [Op.or]: [
             { kode_marketing: { [Op.like]: `%${search}%` } },
             { nama_customer: { [Op.like]: `%${search}%` } },
+            { inisial_customer: { [Op.like]: `%${search}%` } },
             { email: { [Op.like]: `%${search}%` } },
             { alamat_kantor: { [Op.like]: `%${search}%` } },
             { telepon: { [Op.like]: `%${search}%` } },
@@ -100,7 +125,16 @@ const MasterCustomerController = {
       toleransi_pengiriman,
       top_faktur,
       is_customer_kanban,
+      inisial_customer,
     } = req.body;
+
+    const inisial = await cekInisialCustomer(inisial_customer);
+    if (inisial.error) {
+      return res
+        .status(400)
+        .json({ succes: false, status_code: 400, msg: inisial.error });
+    }
+
     const t = await db.transaction();
     try {
       let dataMarketing = null;
@@ -143,6 +177,7 @@ const MasterCustomerController = {
           id_marketing,
           id_harga_pengiriman,
           nama_customer,
+          inisial_customer: inisial.value || null,
           email,
           alamat_kantor,
           alamat_penagihan,
@@ -204,11 +239,21 @@ const MasterCustomerController = {
       top_faktur,
       is_customer_kanban,
       is_active,
+      inisial_customer,
     } = req.body;
+
+    const inisial = await cekInisialCustomer(inisial_customer, _id);
+    if (inisial.error) {
+      return res
+        .status(400)
+        .json({ succes: false, status_code: 400, msg: inisial.error });
+    }
+
     const t = await db.transaction();
 
     try {
       let obj = {};
+      if (inisial.value) obj.inisial_customer = inisial.value;
 
       if (id_marketing) {
         const checkMarketing = await MasterMarketing.findByPk(id_marketing);

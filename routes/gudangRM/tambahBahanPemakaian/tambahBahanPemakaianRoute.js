@@ -3,6 +3,12 @@ const TambahBahanPemakaianController = require("../../../controller/gudangRM/tam
 const { auth } = require("../../../middlewares/authMiddlewares");
 
 router.get(
+  "/gudangRM/tambahBahanPemakaian/rekap",
+  auth,
+  TambahBahanPemakaianController.rekapTambahBahanPemakaian,
+);
+
+router.get(
   "/gudangRM/tambahBahanPemakaian/:id?",
   auth,
   TambahBahanPemakaianController.getTambahBahanPemakaian,

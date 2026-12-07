@@ -121,6 +121,7 @@ const AbsensiController = {
       divisi_bawahan,
       id_karyawan,
       tipe_penggajian,
+      tipe_karyawan,
       id_divisi,
       is_active,
       startDate,
@@ -132,6 +133,7 @@ const AbsensiController = {
     if (divisi_bawahan) obj.id_divisi = { [Op.in]: divisi_bawahan };
     if (id_karyawan) obj.id_karyawan = id_karyawan;
     if (tipe_penggajian) obj.tipe_penggajian = tipe_penggajian;
+    if (tipe_karyawan) obj.tipe_karyawan = tipe_karyawan;
     if (id_divisi) obj.id_divisi = id_divisi;
     if (is_active && is_active == "true") {
       obj.is_active = true;

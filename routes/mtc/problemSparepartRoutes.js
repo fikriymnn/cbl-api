@@ -4,9 +4,15 @@ const {
   getMasalahSparepartById,
   createMasalahSparepart,
   getMasalahSparepartByTicket,
+  getHistoriPergantianSparepart,
 } = require("../../controller/mtc/sparepartProblem");
 const { auth } = require("../../middlewares/authMiddlewares");
 
+router.get(
+  "/mtc/sparepart/historiPergantian",
+  auth,
+  getHistoriPergantianSparepart,
+);
 router.get("/masalahSparepart", getMasalahSparepart);
 router.get("/masalahSparepart/:id", getMasalahSparepartById);
 router.get("/masalahSparepartByTicket/:id", getMasalahSparepartByTicket);

@@ -50,6 +50,49 @@ const TambahBahanPemakaianController = {
     }
   },
 
+  rekapTambahBahanPemakaian: async (req, res) => {
+    const {
+      start_date,
+      end_date,
+      status,
+      status_tiket,
+      search,
+      id_jo,
+      id_kertas,
+      start_tgl_request,
+      end_tgl_request,
+      start_tgl_qc,
+      end_tgl_qc,
+      start_tgl_gudang,
+      end_tgl_gudang,
+      sort_rekap_field,
+      detail,
+    } = req.query;
+
+    try {
+      const getData =
+        await TambahBahanPemakaianService.rekapTambahBahanPemakaianService({
+          start_date,
+          end_date,
+          status,
+          status_tiket,
+          search,
+          id_jo,
+          id_kertas,
+          tgl_filter: {
+            tgl_request: [start_tgl_request, end_tgl_request],
+            tgl_qc: [start_tgl_qc, end_tgl_qc],
+            tgl_gudang: [start_tgl_gudang, end_tgl_gudang],
+          },
+          sort_rekap_field,
+          detail: detail !== "false",
+        });
+      return res.status(getData.status || 200).json(getData);
+    } catch (error) {
+      res.status(500).json({ msg: error.message });
+    }
+  },
+
   createTambahBahanPemakaian: async (req, res) => {
     const {
       id_jo,

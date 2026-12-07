@@ -507,11 +507,11 @@ const ProsessMtc = {
           transaction: t,
         });
       }
-      if (
-        !masalah_sparepart ||
-        masalah_sparepart == [] ||
-        masalah_sparepart.length == 0
-      ) {
+      // sparepart yang diganti & yang di-service (field sama: id_ms_sparepart, id_stok)
+      const listGanti = Array.isArray(masalah_sparepart) ? masalah_sparepart : [];
+      const listService = Array.isArray(masalah_service) ? masalah_service : [];
+
+      if (listGanti.length === 0 && listService.length === 0) {
         await Ticket.update(obj, { where: { id: _id }, transaction: t }),
           // await MasalahSparepart.bulkCreate(masalah_sparepart);
 
@@ -589,18 +589,20 @@ const ProsessMtc = {
             }
           );
 
-        const ticketMtc = await Ticket.findByPk(_id);
-
-        for (let i = 0; i < masalah_sparepart.length; i++) {
-          const sparepartStok = await StokSparepart.findByPk(
-            masalah_sparepart[i].id_stok
-          );
-
+        // catat sparepart (belum diterapkan; diterapkan saat verifikasi QC)
+        const buildMasalahSparepart = async (item, tipe) => {
+          const sparepartStok = await StokSparepart.findByPk(item.id_stok, {
+            transaction: t,
+          });
           const masterSparepart = await MasterSparepart.findByPk(
-            masalah_sparepart[i].id_ms_sparepart
+            item.id_ms_sparepart,
+            { transaction: t }
           );
+          if (!sparepartStok) throw new Error(`stok sparepart ${item.id_stok} tidak ditemukan`);
+          if (!masterSparepart)
+            throw new Error(`master sparepart ${item.id_ms_sparepart} tidak ditemukan`);
 
-          sparepart_masalah_data.push({
+          return {
             id_tiket: _id,
             id_proses: id_proses,
             id_ms_sparepart: masterSparepart.id,
@@ -613,36 +615,18 @@ const ProsessMtc = {
             grade_sparepart_baru: sparepartStok.grade,
             tgl_ganti: new Date(),
             status: "incoming",
-            tipe_perbaikan: "ganti",
+            tipe_perbaikan: tipe,
             use_qty: 1,
-          });
+          };
+        };
+
+        for (const item of listGanti) {
+          sparepart_masalah_data.push(await buildMasalahSparepart(item, "ganti"));
         }
-
-        for (let i = 0; i < masalah_service.length; i++) {
-          const sparepartStok = await StokSparepart.findByPk(
-            masalah_sparepart[i].id_stok
+        for (const item of listService) {
+          sparepart_service_masalah_data.push(
+            await buildMasalahSparepart(item, "service")
           );
-
-          const masterSparepart = await MasterSparepart.findByPk(
-            masalah_sparepart[i].id_ms_sparepart
-          );
-
-          sparepart_service_masalah_data.push({
-            id_tiket: _id,
-            id_proses: id_proses,
-            id_ms_sparepart: masterSparepart.id,
-            id_stok_sparepart: sparepartStok.id,
-            nama_sparepart_sebelumnya: masterSparepart.nama_sparepart,
-            lokasi_sparepart_sebelumnya: masterSparepart.posisi_part,
-            grade_sparepart_sebelumnya: masterSparepart.grade_2,
-            nama_sparepart_baru: sparepartStok.nama_sparepart,
-            lokasi_sparepart_baru: sparepartStok.lokasi,
-            grade_sparepart_baru: sparepartStok.grade,
-            tgl_ganti: new Date(),
-            status: "incoming",
-            tipe_perbaikan: "service",
-            use_qty: 1,
-          });
         }
 
         if (sparepart_masalah_data.length > 0) {
@@ -883,84 +867,66 @@ const ProsessMtc = {
         }
       );
 
+      // hanya sparepart yang belum diterapkan (incoming), supaya verifikasi ulang
+      // tidak mengurangi stok / me-reset umur dua kali
       const masalahSparepart = await MasalahSparepart.findAll({
-        where: { id_proses: id_proses },
+        where: { id_proses: id_proses, status: "incoming" },
+        transaction: t,
       });
 
-      if (masalahSparepart) {
-        for (let i = 0; i < masalahSparepart.length; i++) {
-          await StokSparepart.findOne({
-            where: { id: masalahSparepart[i].id_stok_sparepart },
-          }).then(async (stokSparepart) => {
-            const stok = stokSparepart.stok - masalahSparepart[i].use_qty;
-            let percentage = 1;
-            let umurGrade = 100;
+      const persenGrade = { A: 100, B: 80, C: 60, D: 40, E: 20 };
 
-            if (stokSparepart.grade == "A") {
-              percentage = 1;
-              umurGrade = 100;
-            } else if (stokSparepart.grade == "B") {
-              percentage = 0.8;
-              umurGrade = 80;
-            } else if (stokSparepart.grade == "C") {
-              percentage = 0.6;
-              umurGrade = 60;
-            } else if (stokSparepart.grade == "D") {
-              percentage = 0.4;
-              umurGrade = 40;
-            } else if (stokSparepart.grade == "E") {
-              percentage = 0.2;
-              umurGrade = 20;
-            }
+      for (const masalah of masalahSparepart) {
+        const stokSparepart = await StokSparepart.findByPk(
+          masalah.id_stok_sparepart,
+          { transaction: t }
+        );
+        if (!stokSparepart)
+          throw new Error(
+            `stok sparepart ${masalah.id_stok_sparepart} tidak ditemukan`
+          );
 
-            const umur = stokSparepart.umur_sparepart * percentage;
-            const umurService = stokSparepart.umur_sparepart;
+        const umurGrade = persenGrade[stokSparepart.grade] ?? 100;
+        const umur = stokSparepart.umur_sparepart * (umurGrade / 100);
 
-            if (masalahSparepart[i].tipe_perbaikan == "service") {
-              await MasterSparepart.update(
-                {
-                  nama_sparepart: stokSparepart.nama_sparepart,
-                  umur_service: umurService,
-                  tgl_pasang: new Date(),
-                  tgl_rusak: ticket.createdAt,
-                  jenis_part: "service",
-                },
-                {
-                  where: { id: masalahSparepart[i].id_ms_sparepart },
-                  transaction: t,
-                }
-              );
-            } else {
-              await MasterSparepart.update(
-                {
-                  nama_sparepart: stokSparepart.nama_sparepart,
-                  umur_a: stokSparepart.umur_sparepart,
-                  umur_grade: umurGrade,
-                  grade_2: stokSparepart.grade,
-                  actual_umur: umur,
-                  sisa_umur: umur,
-                  tgl_pasang: new Date(),
-                  tgl_rusak: ticket.createdAt,
-                  jenis_part: "ganti",
-                },
-                {
-                  where: { id: masalahSparepart[i].id_ms_sparepart },
-                  transaction: t,
-                }
-              );
-            }
-
-            await StokSparepart.update(
-              { stok: stok },
-              { where: { id: stokSparepart.id }, transaction: t }
-            );
-
-            await MasalahSparepart.update(
-              { status: "done" },
-              { where: { id: masalahSparepart[i].id } }
-            );
-          });
+        if (masalah.tipe_perbaikan == "service") {
+          await MasterSparepart.update(
+            {
+              nama_sparepart: stokSparepart.nama_sparepart,
+              umur_service: stokSparepart.umur_sparepart,
+              tgl_pasang: new Date(),
+              tgl_rusak: ticket.createdAt,
+              jenis_part: "service",
+            },
+            { where: { id: masalah.id_ms_sparepart }, transaction: t }
+          );
+        } else {
+          // "ganti" (null = data lama, juga dianggap ganti)
+          await MasterSparepart.update(
+            {
+              nama_sparepart: stokSparepart.nama_sparepart,
+              umur_a: stokSparepart.umur_sparepart,
+              umur_grade: umurGrade,
+              grade_2: stokSparepart.grade,
+              actual_umur: umur,
+              sisa_umur: umur,
+              tgl_pasang: new Date(),
+              tgl_rusak: ticket.createdAt,
+              jenis_part: "ganti",
+            },
+            { where: { id: masalah.id_ms_sparepart }, transaction: t }
+          );
         }
+
+        await StokSparepart.update(
+          { stok: stokSparepart.stok - (masalah.use_qty || 0) },
+          { where: { id: stokSparepart.id }, transaction: t }
+        );
+
+        await MasalahSparepart.update(
+          { status: "done" },
+          { where: { id: masalah.id }, transaction: t }
+        );
       }
 
       const requestSpbService = await SpbService.findAll({

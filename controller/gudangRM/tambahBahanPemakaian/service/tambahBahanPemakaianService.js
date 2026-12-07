@@ -5,6 +5,117 @@ const TambahBahanPemakaianDefect = require("../../../../model/gudangRM/tambahBah
 const JobOrder = require("../../../../model/ppic/jobOrder/jobOrderModel");
 const MasterBarang = require("../../../../model/masterData/barang/masterBarangModel");
 const Users = require("../../../../model/userModel");
+const JobOrderMounting = require("../../../../model/ppic/jobOrder/joMountingModel");
+
+// tambahkan qty_pcs = qty_tambah_bahan_druk * (ukuran_cetak_isi_1 + ukuran_cetak_isi_2)
+// dari jo mounting yang dipilih (is_selected) per id_jo
+const withQtyPcs = async (records) => {
+  const list = (Array.isArray(records) ? records : [records])
+    .filter(Boolean)
+    .map((item) => (item.toJSON ? item.toJSON() : item));
+
+  const listIdJo = [...new Set(list.map((item) => item.id_jo).filter(Boolean))];
+  const dataMounting = listIdJo.length
+    ? await JobOrderMounting.findAll({
+        where: { id_jo: listIdJo, is_selected: true, is_active: true },
+        attributes: ["id_jo", "ukuran_cetak_isi_1", "ukuran_cetak_isi_2"],
+      })
+    : [];
+
+  const isiMap = {};
+  dataMounting.forEach((m) => {
+    if (isiMap[m.id_jo] === undefined) {
+      isiMap[m.id_jo] =
+        (m.ukuran_cetak_isi_1 || 0) + (m.ukuran_cetak_isi_2 || 0);
+    }
+  });
+
+  const result = list.map((item) => {
+    const isi = isiMap[item.id_jo] || 0;
+    const defect = item.tambah_bahan_pemakaian_defect;
+    return {
+      ...item,
+      isi_mounting: isi,
+      qty_pcs: (item.qty_tambah_bahan_druk || 0) * isi,
+      ...(Array.isArray(defect) && {
+        tambah_bahan_pemakaian_defect: defect.map((d) => ({
+          ...d,
+          qty_pcs: (d.qty_tambah_bahan_druk || 0) * isi,
+        })),
+      }),
+    };
+  });
+
+  return Array.isArray(records) ? result : result[0] || null;
+};
+
+// filter where yang dipakai bersama oleh get & rekap
+const buildWhere = ({
+  start_date,
+  end_date,
+  status,
+  status_tiket,
+  search,
+  id_jo,
+  id_kertas,
+  tgl_filter = {},
+}) => {
+  let obj = { is_active: true };
+
+  if (search) {
+    obj = {
+      ...obj,
+      [Op.or]: [
+        { no_jo: { [Op.like]: `%${search}%` } },
+        { nama_kertas: { [Op.like]: `%${search}%` } },
+      ],
+    };
+  }
+  if (status) obj.status = status;
+  if (status_tiket) obj.status_tiket = status_tiket;
+  if (id_jo) obj.id_jo = id_jo;
+  if (id_kertas) obj.id_kertas = id_kertas;
+
+  if (start_date && end_date) {
+    const startDate = new Date(start_date).setHours(0, 0, 0, 0);
+    const endDate = new Date(end_date).setHours(23, 59, 59, 999);
+    obj.tgl_request = { [Op.between]: [startDate, endDate] };
+  }
+
+  // filter per field tgl, format: { nama_field: [start, end] }
+  for (const [field, [start, end]] of Object.entries(tgl_filter)) {
+    if (start && end) {
+      const startDate = new Date(start).setHours(0, 0, 0, 0);
+      const endDate = new Date(end).setHours(23, 59, 59, 999);
+      obj[field] = { [Op.between]: [startDate, endDate] };
+    }
+  }
+
+  return obj;
+};
+
+const toMonthKey = (date) => {
+  const d = new Date(date);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+};
+
+// daftar bulan (YYYY-MM) dari start s/d end, inklusif
+const listMonths = (start, end) => {
+  const months = [];
+  const cur = new Date(start);
+  cur.setDate(1);
+  cur.setHours(0, 0, 0, 0);
+  const last = new Date(end);
+  while (
+    cur.getFullYear() < last.getFullYear() ||
+    (cur.getFullYear() === last.getFullYear() &&
+      cur.getMonth() <= last.getMonth())
+  ) {
+    months.push(toMonthKey(cur));
+    cur.setMonth(cur.getMonth() + 1);
+  }
+  return months;
+};
 
 const TambahBahanPemakaianService = {
   getTambahBahanPemakaianService: async ({
@@ -23,7 +134,16 @@ const TambahBahanPemakaianService = {
     sort_qty_field,
   }) => {
     const offset = (parseInt(page) - 1) * parseInt(limit);
-    let obj = { is_active: true };
+    const obj = buildWhere({
+      start_date,
+      end_date,
+      status,
+      status_tiket,
+      search,
+      id_jo,
+      id_kertas,
+      tgl_filter,
+    });
 
     // sort qty asc/desc, field: lp (default) atau druk
     const qtyField =
@@ -37,35 +157,6 @@ const TambahBahanPemakaianService = {
           ["createdAt", "DESC"],
         ]
       : [["createdAt", "DESC"]];
-
-    if (search) {
-      obj = {
-        ...obj,
-        [Op.or]: [
-          { no_jo: { [Op.like]: `%${search}%` } },
-          { nama_kertas: { [Op.like]: `%${search}%` } },
-        ],
-      };
-    }
-    if (status) obj.status = status;
-    if (status_tiket) obj.status_tiket = status_tiket;
-    if (id_jo) obj.id_jo = id_jo;
-    if (id_kertas) obj.id_kertas = id_kertas;
-
-    if (start_date && end_date) {
-      const startDate = new Date(start_date).setHours(0, 0, 0, 0);
-      const endDate = new Date(end_date).setHours(23, 59, 59, 999);
-      obj.tgl_request = { [Op.between]: [startDate, endDate] };
-    }
-
-    // filter per field tgl, format: { nama_field: [start, end] }
-    for (const [field, [start, end]] of Object.entries(tgl_filter)) {
-      if (start && end) {
-        const startDate = new Date(start).setHours(0, 0, 0, 0);
-        const endDate = new Date(end).setHours(23, 59, 59, 999);
-        obj[field] = { [Op.between]: [startDate, endDate] };
-      }
-    }
 
     const include = [
       { model: JobOrder, as: "job_order" },
@@ -102,7 +193,7 @@ const TambahBahanPemakaianService = {
         return {
           status: 200,
           success: true,
-          data,
+          data: await withQtyPcs(data),
           total_page: Math.ceil(length / parseInt(limit)),
         };
       } else if (id) {
@@ -113,7 +204,7 @@ const TambahBahanPemakaianService = {
         return {
           status: 200,
           success: true,
-          data,
+          data: data ? await withQtyPcs(data) : null,
         };
       } else {
         const data = await TambahBahanPemakaian.findAll({
@@ -124,9 +215,173 @@ const TambahBahanPemakaianService = {
         return {
           status: 200,
           success: true,
-          data,
+          data: await withQtyPcs(data),
         };
       }
+    } catch (error) {
+      return {
+        status: 500,
+        success: false,
+        message: error.message,
+      };
+    }
+  },
+
+  // rekap per bulan (berdasarkan tgl_request), filter sama dengan get tanpa page/limit
+  rekapTambahBahanPemakaianService: async ({
+    start_date,
+    end_date,
+    status,
+    status_tiket,
+    search,
+    id_jo,
+    id_kertas,
+    tgl_filter = {},
+    sort_rekap_field,
+    detail = true,
+  }) => {
+    const obj = buildWhere({
+      start_date,
+      end_date,
+      status,
+      status_tiket,
+      search,
+      id_jo,
+      id_kertas,
+      tgl_filter,
+    });
+    // tanpa filter status: data yang di-reject tidak ikut dihitung
+    if (!status) {
+      obj.status = { [Op.notIn]: ["reject qc", "reject gudang"] };
+    }
+
+    // urutan rekap defect: pcs (default), druk, atau lp
+    const sortKey =
+      { druk: "qty_druk", lp: "qty_lp", pcs: "qty_pcs" }[sort_rekap_field] ||
+      "qty_pcs";
+
+    try {
+      const rows = await TambahBahanPemakaian.findAll({
+        where: obj,
+        include: [
+          {
+            model: TambahBahanPemakaianDefect,
+            as: "tambah_bahan_pemakaian_defect",
+            where: { is_active: true },
+            required: false,
+          },
+        ],
+        order: [["tgl_request", "ASC"]],
+      });
+      const data = await withQtyPcs(rows);
+
+      // bulan yang ditampilkan: dari rentang tgl_request jika ada, kalau tidak dari data
+      const rangeStart = start_date || tgl_filter.tgl_request?.[0];
+      const rangeEnd = end_date || tgl_filter.tgl_request?.[1];
+      const monthMap = {};
+      const newMonth = (bulan) => ({
+        bulan,
+        jumlah_data: 0,
+        total_qty_druk: 0,
+        total_qty_lp: 0,
+        total_qty_pcs: 0,
+        defectMap: {},
+        data: [],
+      });
+      if (rangeStart && rangeEnd) {
+        listMonths(rangeStart, rangeEnd).forEach((m) => {
+          monthMap[m] = newMonth(m);
+        });
+      }
+
+      data.forEach((item) => {
+        const bulan = toMonthKey(item.tgl_request || item.createdAt);
+        if (!monthMap[bulan]) monthMap[bulan] = newMonth(bulan);
+        const month = monthMap[bulan];
+        month.jumlah_data += 1;
+        if (detail) month.data.push(item);
+
+        (item.tambah_bahan_pemakaian_defect || []).forEach((d) => {
+          const key = d.id_kode_produksi
+            ? `id:${d.id_kode_produksi}`
+            : `kode:${d.kode || ""}|${d.deskripsi || ""}`;
+          if (!month.defectMap[key]) {
+            month.defectMap[key] = {
+              id_kode_produksi: d.id_kode_produksi,
+              kode: d.kode,
+              deskripsi: d.deskripsi,
+              qty_druk: 0,
+              qty_lp: 0,
+              qty_pcs: 0,
+            };
+          }
+          const rekap = month.defectMap[key];
+          rekap.qty_druk += d.qty_tambah_bahan_druk || 0;
+          rekap.qty_lp += d.qty_tambah_bahan_lp || 0;
+          rekap.qty_pcs += d.qty_pcs || 0;
+          month.total_qty_druk += d.qty_tambah_bahan_druk || 0;
+          month.total_qty_lp += d.qty_tambah_bahan_lp || 0;
+          month.total_qty_pcs += d.qty_pcs || 0;
+        });
+      });
+
+      const grandTotal = {
+        jumlah_data: 0,
+        total_qty_druk: 0,
+        total_qty_lp: 0,
+        total_qty_pcs: 0,
+      };
+      const grandDefectMap = {};
+
+      // defectMap -> array terurut (paling banyak di atas) + persen terhadap total
+      // sesuai field urutan (pcs/druk/lp)
+      const toRekapDefect = (defectMap, totals) => {
+        const total = totals[`total_${sortKey}`] || 0;
+        return Object.values(defectMap)
+          .map((d) => ({
+            ...d,
+            persen: total ? Math.round((d[sortKey] / total) * 10000) / 100 : 0,
+          }))
+          .sort((a, b) => b[sortKey] - a[sortKey] || b.qty_druk - a.qty_druk);
+      };
+
+      const result = Object.keys(monthMap)
+        .sort()
+        .map((bulan) => {
+          const { defectMap, data: dataBulan, ...month } = monthMap[bulan];
+          grandTotal.jumlah_data += month.jumlah_data;
+          grandTotal.total_qty_druk += month.total_qty_druk;
+          grandTotal.total_qty_lp += month.total_qty_lp;
+          grandTotal.total_qty_pcs += month.total_qty_pcs;
+
+          // gabungkan defect bulan ini ke rekap keseluruhan
+          Object.entries(defectMap).forEach(([key, d]) => {
+            if (!grandDefectMap[key]) {
+              grandDefectMap[key] = { ...d, qty_druk: 0, qty_lp: 0, qty_pcs: 0 };
+            }
+            grandDefectMap[key].qty_druk += d.qty_druk;
+            grandDefectMap[key].qty_lp += d.qty_lp;
+            grandDefectMap[key].qty_pcs += d.qty_pcs;
+          });
+
+          return {
+            ...month,
+            persen_dari_field: sortKey,
+            rekap_defect: toRekapDefect(defectMap, month),
+            ...(detail && { data: dataBulan }),
+          };
+        });
+
+      return {
+        status: 200,
+        success: true,
+        data: result,
+        grand_total: {
+          ...grandTotal,
+          persen_dari_field: sortKey,
+          rekap_defect: toRekapDefect(grandDefectMap, grandTotal),
+        },
+      };
     } catch (error) {
       return {
         status: 500,

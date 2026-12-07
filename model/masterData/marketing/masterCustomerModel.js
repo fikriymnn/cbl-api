@@ -29,6 +29,11 @@ const MasterCustomer = db.define(
       allowNull: true,
       defaultValue: "",
     },
+    // 3 huruf kapital, unik; dipakai di nomor standar warna (CT-SLS001/CBL/1226)
+    inisial_customer: {
+      type: DataTypes.STRING(3),
+      allowNull: true,
+    },
     email: {
       type: DataTypes.STRING,
       allowNull: true,
