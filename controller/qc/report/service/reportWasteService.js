@@ -8,6 +8,10 @@ const RabutDefect = require("../../../../model/qc/inspeksi/rabut/inspeksiRabutDe
 const AmparLem = require("../../../../model/qc/inspeksi/amparLem/inspeksiAmparLemModel");
 const AmparLemPoint = require("../../../../model/qc/inspeksi/amparLem/inspeksiAmparLemPointModel");
 const AmparLemDefect = require("../../../../model/qc/inspeksi/amparLem/inspeksiAmparLemDefectModel");
+const Lem = require("../../../../model/qc/inspeksi/lem/inspeksiLemModel");
+const LemPeriode = require("../../../../model/qc/inspeksi/lem/inspeksiLemPeriodeModel");
+const LemPeriodePoint = require("../../../../model/qc/inspeksi/lem/inspeksiLemPeriodePointModel");
+const LemPeriodeDefect = require("../../../../model/qc/inspeksi/lem/inspeksiLemPeriodeDefectModel");
 const User = require("../../../../model/userModel");
 const Ticket = require("../../../../model/maintenaceTicketModel");
 const ProsesMtc = require("../../../../model/mtc/prosesMtc");
@@ -32,6 +36,7 @@ const getReportWaste = async ({
     dataBarangRS,
     dataRabut,
     dataAmparLem,
+    dataLem,
     dataKendalaLkh,
     dataMasterWaste,
   ] = await Promise.all([
@@ -113,6 +118,44 @@ const getReportWaste = async ({
         },
       ],
     }),
+    // inspeksi lem periode: hanya defect pengecekan yang hasilnya not ok
+    Lem.findAll({
+      where: { ...whereInspeksi, status: "history" },
+      attributes: [
+        "id",
+        "no_jo",
+        "no_io",
+        "customer",
+        "nama_produk",
+        "mesin",
+        "operator",
+      ],
+      include: [
+        {
+          model: LemPeriode,
+          as: "inspeksi_lem_periode",
+          attributes: ["id"],
+          required: true,
+          include: [
+            {
+              model: LemPeriodePoint,
+              as: "inspeksi_lem_periode_point",
+              attributes: ["id", "waktu_mulai"],
+              required: true,
+              include: [
+                { model: User, as: "inspektor", attributes: ["nama"] },
+                {
+                  model: LemPeriodeDefect,
+                  as: "inspeksi_lem_periode_defect",
+                  where: { hasil: "not ok" },
+                  required: true,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    }),
     ProduksiLkhWaste.findAll({
       where: whereKendalaLkh,
       include: [
@@ -155,6 +198,7 @@ const getReportWaste = async ({
     dataBarangRS,
     dataRabut,
     dataAmparLem,
+    dataLem,
     dataKendalaLkh,
     dataMasterWaste: dataMasterWaste.data,
   });

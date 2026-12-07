@@ -3,6 +3,7 @@ const buildReportWasteResult = ({
   dataBarangRS,
   dataRabut,
   dataAmparLem,
+  dataLem = [],
   dataKendalaLkh,
   dataMasterWaste,
 }) => {
@@ -68,10 +69,33 @@ const buildReportWasteResult = ({
     }));
   });
 
+  // inspeksi lem periode: header -> periode -> point -> defect (hasil not ok)
+  const resultLem = dataLem.flatMap((result) => {
+    const data = result.get({ plain: true });
+    return (data.inspeksi_lem_periode || []).flatMap((periode) =>
+      (periode.inspeksi_lem_periode_point || []).flatMap((point) =>
+        (point.inspeksi_lem_periode_defect || []).map((defect) => ({
+          temuan: "periode_lem",
+          no_jo: data.no_jo,
+          no_io: data.no_io,
+          customer: data.customer,
+          nama_produk: data.nama_produk,
+          mesin: data.mesin,
+          operator: data.operator,
+          tanggal: point.waktu_mulai,
+          inspektor: point.inspektor?.nama || null,
+          total_defect: defect.jumlah_defect == null ? 0 : defect.jumlah_defect,
+          ...defect,
+        })),
+      ),
+    );
+  });
+
   const grupByJo = groupedDataBerdasarkanJO([
     ...resultBarangRS,
     ...resultRabut,
     ...resultAmparLem,
+    ...resultLem,
   ]);
 
   const resultKendalaLkh = formatWasteData(
