@@ -10,19 +10,39 @@ Kode: `controller/ppic/pembuatanStandarWarna/service/pembuatanSetandarWarnaServi
 
 | | Format | Contoh |
 |---|---|---|
-| Nomor baru | `CT-{urut 5 digit}/{bulan}/{2 digit tahun}` | `CT-00001/05/26` |
-| Revisi | `CT-{urut}-{revisi}/{bulan}/{tahun}` | `CT-00001-1/05/26`, `CT-00001-2/05/26` |
+| Nomor baru | `CT-{inisial customer}{urut 3 digit}/CBL/{bulan}{2 digit tahun}` | `CT-SLS001/CBL/1226` |
+| Revisi | `CT-{inisial}{urut}-{revisi}/CBL/{bulan}{tahun}` | `CT-SLS001-1/CBL/1226`, `CT-SLS001-2/CBL/1226` |
 
-- Nomor urut **reset per tahun** dan melanjutkan nomor terakhir di tahun yang sama.
+- **Inisial customer**: 3 huruf kapital dari kolom `inisial_customer` di master customer (`ms_customer`). Inisial wajib **unik** antar customer.
+- **Nomor urut per customer**: tiap customer mulai dari `001`, lalu `002`, dan seterusnya. Customer lain punya urutan sendiri yang juga mulai dari `001`.
+- Nomor urut **tidak reset per tahun**. Contoh: `CT-SLS005/CBL/1226` lalu `CT-SLS006/CBL/0127`.
+- Nomor urut maksimal **999** per customer.
 - Bulan/tahun diambil dari tanggal tiket dibuat. Tiket revisi **memakai bulan/tahun nomor awalnya**, bukan bulan revisi dibuat.
 - Kolom `revisi`: `0` = nomor asli, `n` = revisi ke-n.
+- Satu nomor mewakili satu produk dari satu customer. Karena satu `no_io` selalu untuk satu produk, aturan pengecekan berdasarkan `no_io` (bagian 2) tetap berlaku.
+
+Urutan dihitung dari nomor terakhir dengan **inisial yang sama**. Kalau inisial customer diganti, nomor berikutnya mulai lagi dari `001` dengan inisial baru.
+
+### Gagal membuat nomor baru
+
+Tiket **tidak dibuat** (response `400`) jika nomor baru diperlukan tetapi:
+
+| Kondisi | Pesan |
+|---|---|
+| Customer belum punya inisial | `Inisial customer <nama> belum diisi di master customer` |
+| Customer tidak ditemukan | `Data customer tidak ditemukan, nomor standar warna tidak bisa dibuat` |
+| Urut customer sudah 999 | `Nomor urut standar warna customer <inisial> sudah mencapai 999` |
+
+Tiket dibuat otomatis saat LKH tahapan JO proof selesai. Jika gagal karena hal di atas, **penyelesaian LKH tahapan itu ikut dibatalkan** dan pesan di atas dikembalikan. Isi inisial customer dulu, lalu ulangi.
+
+Pembaruan tiket yang masih berjalan dan pembuatan tiket revisi **tidak memerlukan inisial**, karena memakai nomor yang sudah ada.
 
 ### Data lama
 
-Nomor lama berformat `CT-00001/CBL/0926` **tidak dikonversi**.
+Nomor lama berformat `CT-00001/CBL/0926` dan `CT-00001/05/26` **tidak dikonversi**.
 
-- Nomor urut baru tetap melanjutkan nomor lama di tahun yang sama. Contoh: kalau nomor terakhir `CT-00007/CBL/0926`, nomor berikutnya `CT-00008/11/26`.
-- Jika tiket bernomor lama di-reject lalu dibuat ulang, nomor revisinya memakai format baru: `CT-00007/CBL/0926` → `CT-00007-1/09/26`.
+- Nomor lama tidak memengaruhi urutan per customer. Nomor baru setiap customer mulai dari `001`.
+- Jika tiket bernomor lama di-reject lalu dibuat ulang, nomor revisinya **tetap memakai format lama**: `CT-00007/CBL/0926` → `CT-00007-1/09/26`, `CT-00012/05/26` → `CT-00012-1/05/26`.
 
 ---
 
@@ -48,11 +68,14 @@ Response create untuk kasus ini: `message: "update revisi success"` dengan `no_s
 
 ## 3. Contoh Alur
 
-1. IO `IO-0123` (id 50) → JO selesai → tiket **`CT-00001/05/26`**.
-2. Tiket di-reject dengan buat ulang → tiket lama nonaktif, tiket **`CT-00001-1/05/26`** dibuat.
-3. IO minus `IO-0123` (id 61) → JO selesai, sementara `CT-00001-1` masih berjalan → `CT-00001-1` **diperbarui** (id_io jadi 61), tidak ada tiket baru.
-4. `CT-00001-1` di-approve.
-5. IO minus berikutnya `IO-0123` (id 70) → JO selesai → tiket terakhir sudah approved → **nomor baru** `CT-00002/06/26`.
+Customer **Sinar Lestari** (inisial `SLS`):
+
+1. IO `IO-0123` (id 50) → JO selesai → tiket **`CT-SLS001/CBL/1226`**.
+2. Tiket di-reject dengan buat ulang → tiket lama nonaktif, tiket **`CT-SLS001-1/CBL/1226`** dibuat.
+3. IO minus `IO-0123` (id 61) → JO selesai, sementara `CT-SLS001-1` masih berjalan → `CT-SLS001-1` **diperbarui** (id_io jadi 61), tidak ada tiket baru.
+4. `CT-SLS001-1` di-approve.
+5. IO minus berikutnya `IO-0123` (id 70) → JO selesai di Januari 2027 → tiket terakhir sudah approved → **nomor baru** `CT-SLS002/CBL/0127`.
+6. Customer lain, **Abadi Jaya** (inisial `ABJ`), tiket pertamanya → **`CT-ABJ001/CBL/0127`**.
 
 ---
 
@@ -61,3 +84,14 @@ Response create untuk kasus ini: `message: "update revisi success"` dengan `no_s
 - Index `idx_pembuatan_standar_warna_no_io` pada kolom `no_io`, dibuat lewat migration `migrations/20261122100000-add-index-no-io-pembuatan-standar-warna.js`.
 - Jalankan `npm run migrate` sebelum deploy (lihat `docs/migration.md`).
 - `no_standar_warna` tetap unique (`uq_pembuatan_standar_warna_no`).
+- Kolom `inisial_customer` (`VARCHAR(3)`, unique `uq_ms_customer_inisial_customer`) di `ms_customer`, dibuat lewat migration `migrations/20261207090000-add-inisial-customer-ke-ms-customer.js`.
+
+## 5. Master Customer
+
+`POST` (create) dan `PUT` (update) master customer menerima field `inisial_customer`:
+
+- Opsional. Kalau tidak dikirim atau dikirim kosong, nilainya tidak berubah. Di create, nilainya `null`.
+- Huruf kecil otomatis diubah menjadi kapital (`sls` → `SLS`).
+- Harus tepat 3 huruf A–Z. Jika tidak, response `400`: `inisial customer harus 3 huruf (A-Z)`.
+- Harus unik. Jika sudah dipakai, response `400`: `inisial customer SLS sudah dipakai oleh <nama customer>`.
+- GET master customer: `inisial_customer` ikut di response dan bisa dicari lewat `search`.

@@ -8,27 +8,47 @@ const MasterCustomer = require("../../../../model/masterData/marketing/masterCus
 const MasterProduk = require("../../../../model/masterData/marketing/masterProdukModel");
 
 /* ---- nomor standar warna ----
- * Format      : CT-00001/09/26  (urut 5 digit / bulan / 2 digit tahun)
- * Revisi      : CT-00001-1/09/26, CT-00001-2/09/26, ... (setiap reject + buat ulang)
- * Nomor urut  : reset per tahun, sama seperti nomor invoice
- * Format lama : CT-00001/CBL/0926 -> data lama tidak dikonversi, tapi tetap dibaca
- *               supaya nomor urut tahun yang sama tetap melanjutkan (tidak bentrok)
+ * Format      : CT-SLS001/CBL/1226
+ *               (inisial customer 3 huruf + urut 3 digit / CBL / bulan + 2 digit tahun)
+ * Revisi      : CT-SLS001-1/CBL/1226, CT-SLS001-2/CBL/1226, ... (setiap reject + buat ulang),
+ *               bulan/tahun ikut nomor awal
+ * Nomor urut  : per customer (per inisial), TIDAK reset per tahun, maksimal 999
+ * Format lama : CT-00001/09/26 dan CT-00001/CBL/0926 -> tidak dikonversi. Revisi dari
+ *               nomor lama tetap memakai format lama (CT-00001-1/09/26)
  */
 const NO_PREFIX = "CT";
+const NO_KODE = "CBL";
+const MAX_URUT = 999;
+const NO_REGEX_INISIAL = /^CT-([A-Z]{3})(\d{3})(?:-(\d+))?\/CBL\/(\d{2})(\d{2})$/;
 const NO_REGEX = /^CT-(\d+)(?:-(\d+))?\/(\d{2})\/(\d{2})$/;
 const NO_REGEX_LAMA = /^CT-(\d+)(?:-(\d+))?\/CBL\/(\d{2})(\d{2})$/;
 
-const formatNoStandarWarna = ({ urut, bulan, tahun, revisi = 0 }) =>
-  `${NO_PREFIX}-${String(urut).padStart(5, "0")}${
-    revisi > 0 ? `-${revisi}` : ""
-  }/${bulan}/${tahun}`;
+const formatNoStandarWarna = ({ inisial, urut, bulan, tahun, revisi = 0 }) => {
+  const noRevisi = revisi > 0 ? `-${revisi}` : "";
+  if (inisial) {
+    return `${NO_PREFIX}-${inisial}${String(urut).padStart(3, "0")}${noRevisi}/${NO_KODE}/${bulan}${tahun}`;
+  }
+  // format lama (dipakai untuk revisi dari nomor lama)
+  return `${NO_PREFIX}-${String(urut).padStart(5, "0")}${noRevisi}/${bulan}/${tahun}`;
+};
 
-// "CT-00012-3/09/26" atau format lama "CT-00012-3/CBL/0926"
-// -> { urut: 12, revisi: 3, bulan: "09", tahun: "26" }
+// "CT-SLS012-3/CBL/1226" -> { inisial: "SLS", urut: 12, revisi: 3, bulan: "12", tahun: "26" }
+// format lama "CT-00012-3/09/26" / "CT-00012-3/CBL/0926" -> inisial null
 const parseNoStandarWarna = (no) => {
+  const mInisial = NO_REGEX_INISIAL.exec(no || "");
+  if (mInisial) {
+    return {
+      inisial: mInisial[1],
+      urut: parseInt(mInisial[2], 10),
+      revisi: mInisial[3] ? parseInt(mInisial[3], 10) : 0,
+      bulan: mInisial[4],
+      tahun: mInisial[5],
+    };
+  }
   const m = NO_REGEX.exec(no || "") || NO_REGEX_LAMA.exec(no || "");
   if (!m) return null;
   return {
+    inisial: null,
     urut: parseInt(m[1], 10),
     revisi: m[2] ? parseInt(m[2], 10) : 0,
     bulan: m[3],
@@ -36,39 +56,35 @@ const parseNoStandarWarna = (no) => {
   };
 };
 
-// nomor baru (revisi 0) berdasarkan tanggal, urut melanjutkan nomor terakhir di tahun yang sama
-// (format baru maupun format lama)
-const generateNoStandarWarna = async ({ tanggal = new Date(), transaction } = {}) => {
+// nomor baru (revisi 0): urut melanjutkan nomor terakhir milik inisial customer yang sama
+// (tanpa reset tahun). Return null jika urut sudah melewati 999.
+const generateNoStandarWarna = async ({
+  inisial,
+  tanggal = new Date(),
+  transaction,
+} = {}) => {
   const bulan = String(tanggal.getMonth() + 1).padStart(2, "0");
   const tahun = String(tanggal.getFullYear()).slice(2);
 
   const last = await PembuatanStandarWarna.findOne({
     attributes: ["no_standar_warna"],
     where: {
-      [Op.or]: [
-        { no_standar_warna: { [Op.like]: `${NO_PREFIX}-%/__/${tahun}` } },
-        { no_standar_warna: { [Op.like]: `${NO_PREFIX}-%/CBL/__${tahun}` } },
-      ],
+      // CT-SLS001/CBL/1226, CT-SLS001-1/CBL/1226, ...
+      no_standar_warna: { [Op.like]: `${NO_PREFIX}-${inisial}___%/${NO_KODE}/____` },
     },
     order: [
-      [
-        // "CT-00012-3/09/26" / "CT-00012-3/CBL/0926" -> 12 (abaikan bagian revisi)
-        literal(
-          "CAST(SUBSTRING_INDEX(SUBSTRING_INDEX(SUBSTRING(no_standar_warna, 4), '/', 1), '-', 1) AS UNSIGNED)"
-        ),
-        "DESC",
-      ],
+      // "CT-SLS012-3/CBL/1226" -> 12 (posisi 7, 3 digit; abaikan bagian revisi)
+      [literal("CAST(SUBSTRING(no_standar_warna, 7, 3) AS UNSIGNED)"), "DESC"],
       ["id", "DESC"],
     ],
     transaction,
   });
 
   const parsed = last ? parseNoStandarWarna(last.no_standar_warna) : null;
-  return formatNoStandarWarna({
-    urut: (parsed ? parsed.urut : 0) + 1,
-    bulan,
-    tahun,
-  });
+  const urut = (parsed ? parsed.urut : 0) + 1;
+  if (urut > MAX_URUT) return null;
+
+  return formatNoStandarWarna({ inisial, urut, bulan, tahun });
 };
 
 // nomor revisi dari nomor tiket yang di-reject: nomor sama, revisi diganti
@@ -301,7 +317,31 @@ const PembuatanStandarWarnaService = {
         revisi = 0;
         idSebelumnya = null;
         noteAwal = null;
-        noStandarWarna = await generateNoStandarWarna({ transaction: t });
+
+        // nomor baru wajib pakai inisial customer (CT-SLS001/CBL/1226)
+        const inisial = dataCustomer?.inisial_customer;
+        if (!inisial) {
+          if (!transaction) await t.rollback();
+          return {
+            status_code: 400,
+            success: false,
+            message: dataCustomer
+              ? `Inisial customer ${dataCustomer.nama_customer} belum diisi di master customer`
+              : "Data customer tidak ditemukan, nomor standar warna tidak bisa dibuat",
+          };
+        }
+        noStandarWarna = await generateNoStandarWarna({
+          inisial,
+          transaction: t,
+        });
+        if (!noStandarWarna) {
+          if (!transaction) await t.rollback();
+          return {
+            status_code: 400,
+            success: false,
+            message: `Nomor urut standar warna customer ${inisial} sudah mencapai ${MAX_URUT}`,
+          };
+        }
       }
 
       const created = await PembuatanStandarWarna.create(
