@@ -1,8 +1,31 @@
-const { Sequelize, where } = require("sequelize");
+const { Sequelize, where, QueryTypes } = require("sequelize");
+const db = require("../../config/database");
 const StokSparepart = require("../../model/mtc/stokSparepart");
 const RequestStokSparepart = require("../../model/mtc/spbStokSparepart");
 const MasterMesin = require("../../model/masterData/masterMesinModel");
 const MasterGrade = require("../../model/masterData/mtc/masterGradeModel");
+// kode otomatis stok sparepart: SPRT-00001 (5 digit)
+const PREFIX_KODE_SPAREPART = "SPRT-";
+const DIGIT_KODE_SPAREPART = 5;
+
+/**
+ * Kode berikutnya = nomor terbesar yang sudah ada + 1.
+ * Data lama berformat "SPRT - 000395" ikut dihitung (diambil angka di akhir kode)
+ * supaya nomor tidak dobel. FOR UPDATE: create bersamaan menunggu bergantian,
+ * jadi wajib dipanggil di dalam transaction.
+ */
+const generateKodeSparepart = async (transaction) => {
+  const [row] = await db.query(
+    `SELECT MAX(CAST(REGEXP_SUBSTR(kode, '[0-9]+$') AS UNSIGNED)) AS nomor
+       FROM stok_sparepart
+      WHERE kode LIKE 'SPRT%'
+      FOR UPDATE`,
+    { type: QueryTypes.SELECT, transaction }
+  );
+  const nomor = Number(row && row.nomor) || 0;
+  return `${PREFIX_KODE_SPAREPART}${String(nomor + 1).padStart(DIGIT_KODE_SPAREPART, "0")}`;
+};
+
 const StokSparepartController = {
   getStokSparepart: async (req, res) => {
     const {
@@ -75,8 +98,8 @@ const StokSparepartController = {
   },
 
   createStokSparepart: async (req, res) => {
+    // kode tidak diambil dari body: selalu dibuat otomatis (SPRT-00001)
     const {
-      kode,
       nama_sparepart,
       id_mesin,
       stok,
@@ -96,27 +119,37 @@ const StokSparepartController = {
     if (!nama_sparepart || !id_mesin || !umur_sparepart)
       return res.status(404).json({ msg: "incomplete data!!" });
 
-    const masterGrade = await MasterGrade.findByPk(parseInt(id_grade));
-
-    if (!masterGrade)
-      return res.status(404).json({ msg: "Master Grade not found" });
-
+    const t = await db.transaction();
     try {
-      const response = await StokSparepart.create({
-        kode,
-        nama_sparepart,
-        id_mesin,
-        stok: !stok ? 0 : stok,
-        part_number,
-        lokasi,
-        limit_stok,
-        grade: masterGrade.grade,
-        percent: masterGrade.percent,
-        type_part,
-        file,
-        keterangan,
-        umur_sparepart,
-      });
+      const idGrade = parseInt(id_grade);
+      const masterGrade = Number.isInteger(idGrade)
+        ? await MasterGrade.findByPk(idGrade, { transaction: t })
+        : null;
+      if (!masterGrade) {
+        await t.rollback();
+        return res.status(404).json({ msg: "Master Grade not found" });
+      }
+
+      const kode = await generateKodeSparepart(t);
+      const response = await StokSparepart.create(
+        {
+          kode,
+          nama_sparepart,
+          id_mesin,
+          stok: !stok ? 0 : stok,
+          part_number,
+          lokasi,
+          limit_stok,
+          grade: masterGrade.grade,
+          percent: masterGrade.percent,
+          type_part,
+          file,
+          keterangan,
+          umur_sparepart,
+        },
+        { transaction: t }
+      );
+      await t.commit();
       // await RequestStokSparepart.create({
       //   id_sparepart: response.id,
       //   stok: stok,
@@ -133,14 +166,15 @@ const StokSparepartController = {
       // });
       res.status(200).json(response);
     } catch (error) {
+      await t.rollback();
       res.status(500).json({ msg: error.message });
     }
   },
 
   updateStokSparepart: async (req, res) => {
     const _id = req.params.id;
+    // kode tidak bisa diubah (dibuat otomatis saat create): kode di body diabaikan
     const {
-      kode,
       nama_sparepart,
       id_mesin,
       jenis_part,
@@ -157,7 +191,6 @@ const StokSparepartController = {
     } = req.body;
 
     let obj = {};
-    if (kode) obj.kode = kode;
     if (nama_sparepart) obj.nama_sparepart = nama_sparepart;
     if (id_mesin) obj.id_mesin = id_mesin;
     if (umur_sparepart) obj.umur_sparepart = umur_sparepart;

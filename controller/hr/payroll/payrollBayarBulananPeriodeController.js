@@ -11,11 +11,16 @@ const MasterJabatan = require("../../../model/masterData/hr/masterJabatanModel")
 const User = require("../../../model/userModel");
 
 const db = require("../../../config/database");
+const {
+  validasiTipeKaryawanBulanan,
+  cariPeriodeBulananBentrok,
+  cariKaryawanSudahDibayarBulanan,
+} = require("../../../helper/payrollBulananHelper");
 
 const PayrollBayarPeriodeBulananController = {
   getPayrollBayarBulananPeriode: async (req, res) => {
     const _id = req.params.id;
-    const { page, limit, search, id_karyawan } = req.query;
+    const { page, limit, search, id_karyawan, tipe_karyawan } = req.query;
     const offset = (parseInt(page) - 1) * parseInt(limit);
     let obj = {};
     // if (search)
@@ -24,6 +29,7 @@ const PayrollBayarPeriodeBulananController = {
     //   };
 
     if (id_karyawan) obj.id_karyawan = id_karyawan;
+    if (tipe_karyawan) obj.tipe_karyawan = tipe_karyawan;
     try {
       if (page && limit) {
         const length = await PayrollBulananPeriode.count({ where: obj });
@@ -208,17 +214,20 @@ const PayrollBayarPeriodeBulananController = {
   },
 
   checkPayrollBayarBulananPeriode: async (req, res) => {
-    const { periode_dari, periode_sampai } = req.query;
+    const { periode_dari, periode_sampai, tipe_karyawan } = req.query;
+
+    if (!periode_dari || !periode_sampai)
+      return res
+        .status(400)
+        .json({ msg: "periode_dari dan periode_sampai wajib diisi" });
+    const errorTipe = validasiTipeKaryawanBulanan(tipe_karyawan);
+    if (errorTipe) return res.status(400).json({ msg: errorTipe });
+
     try {
-      const checkPeriode = await PayrollBulananPeriode.findOne({
-        where: {
-          periode_dari: {
-            [Op.lte]: periode_sampai,
-          },
-          periode_sampai: {
-            [Op.gte]: periode_dari,
-          },
-        },
+      const checkPeriode = await cariPeriodeBulananBentrok({
+        periode_dari,
+        periode_sampai,
+        tipe_karyawan,
       });
 
       if (checkPeriode) {
@@ -244,14 +253,72 @@ const PayrollBayarPeriodeBulananController = {
   createPayrollBayarBulananPeriode: async (req, res) => {
     const { data_payroll } = req.body;
 
+    if (!data_payroll?.periode_dari || !data_payroll?.periode_sampai)
+      return res
+        .status(400)
+        .json({ msg: "periode_dari dan periode_sampai wajib diisi" });
+    if (!Array.isArray(data_payroll.detail) || !data_payroll.detail.length)
+      return res.status(400).json({ msg: "detail payroll kosong" });
+
+    const { periode_dari, periode_sampai, tipe_karyawan } = data_payroll;
+    const errorTipe = validasiTipeKaryawanBulanan(tipe_karyawan);
+    if (errorTipe) return res.status(400).json({ msg: errorTipe });
+
+    // semua karyawan di detail harus bulanan dan sesuai tipe pengajuan
+    const tidakSesuaiTipe = data_payroll.detail
+      .map((d) => d.summaryPayroll)
+      .filter(
+        (s) =>
+          s.tipe_penggajian !== "bulanan" || s.tipe_karyawan !== tipe_karyawan,
+      );
+    if (tidakSesuaiTipe.length)
+      return res.status(400).json({
+        msg: `Ada karyawan yang tidak sesuai tipe bulanan - ${tipe_karyawan}`,
+        data: tidakSesuaiTipe.map((s) => ({
+          id_karyawan: s.id_karyawan,
+          nama_karyawan: s.nama_karyawan,
+          tipe_penggajian: s.tipe_penggajian,
+          tipe_karyawan: s.tipe_karyawan,
+        })),
+      });
+
+    try {
+      const periodeBentrok = await cariPeriodeBulananBentrok({
+        periode_dari,
+        periode_sampai,
+        tipe_karyawan,
+      });
+      if (periodeBentrok)
+        return res.status(400).json({
+          data: periodeBentrok,
+          msg: "Periode sudah ada atau bentrok dengan data lain",
+        });
+
+      const sudahDibayar = await cariKaryawanSudahDibayarBulanan({
+        periode_dari,
+        periode_sampai,
+        ids_karyawan: data_payroll.detail.map(
+          (d) => d.summaryPayroll.id_karyawan,
+        ),
+      });
+      if (sudahDibayar.length)
+        return res.status(400).json({
+          msg: "Ada karyawan yang sudah masuk payroll lain di periode yang bentrok",
+          data: sudahDibayar,
+        });
+    } catch (error) {
+      return res.status(500).json({ msg: error.message });
+    }
+
     const t = await db.transaction();
 
     try {
       const dataPayrollPeriode = await PayrollBulananPeriode.create(
         {
           id_hr: req.user.id_karyawan,
-          periode_dari: data_payroll.periode_dari,
-          periode_sampai: data_payroll.periode_sampai,
+          periode_dari,
+          periode_sampai,
+          tipe_karyawan,
           tgl_bayar: new Date(),
           total: data_payroll.total,
           status: "draft",

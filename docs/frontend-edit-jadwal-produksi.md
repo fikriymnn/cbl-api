@@ -29,9 +29,10 @@ Tiket yang di-calculate **sebelum fitur ini rilis** belum punya data posisi baru
 | Istilah | Arti |
 |---|---|
 | **Tahapan** | Satu baris `tiket_jadwal_produksi_tahapan` (Plate, Potong, Cetak, Pond, ..., FG). Tahapan terakhir selalu **FG**. |
-| **Slot** | Satu jam kerja sebuah tahapan di mesinnya. Hanya tahapan per jam (`from` = `druk` / `pcs`) yang punya slot. |
-| **Tahapan tgl** | Tahapan dengan `from = "tgl"` (Plate, atau mesin yang tidak ada di master). Tidak punya slot, hanya rentang tanggal (jatah 2 hari kerja). |
-| **Grup tgl** | Beberapa tahapan tgl yang **berurutan** berbagi rentang tanggal yang sama dan **selalu bergeser bersama**. Ditandai `grup_tgl` (angka yang sama). |
+| **Slot** | Satu jam kerja sebuah tahapan di mesinnya. Tahapan per jam (`from` = `druk` / `pcs`) dan **Plate** (1 slot) yang punya slot. |
+| **Tahapan tgl** | Tahapan dengan `from = "tgl"` yang mesinnya tidak ada di master. Tidak punya slot, hanya rentang tanggal (jatah 2 hari kerja). Plate juga `from = "tgl"`, tapi punya aturan sendiri (baris berikut). |
+| **Plate** | Tahapan tgl yang namanya mengandung "plate". Durasinya **1 jam** di jam kerja mesinnya, mulai **1 hari kerja sebelum** tahapan berikutnya. Kalau jam itu bukan jam kerja, plate dipindah ke jam kerja terakhir sebelumnya. Jeda 1 hari kerja ini tampil sebagai drying plate (`drying_selesai` = mulai + 1 hari kerja); `drying_time` di data tahapan plate diabaikan. Plate punya **1 slot** di mesinnya (CTP): ikut dicek bentrok mesin (R1/R8), muncul di availability, bisa diselesaikan lewat resolve konflik, dan masuk ke `jadwal_produksi` saat submit. Plate tidak masuk grup tgl. |
+| **Grup tgl** | Beberapa tahapan tgl (selain Plate) yang **berurutan** berbagi rentang tanggal yang sama dan **selalu bergeser bersama**. Ditandai `grup_tgl` (angka yang sama). |
 | **Drying** | Jeda setelah tahapan selesai sebelum tahapan berikutnya boleh mulai. Dihitung dengan jam biasa (tidak ikut shift). Ditampilkan sebagai data, tapi **tidak memakai jam mesin**. |
 | **Target FG** | H-2 hari kerja sebelum tanggal kirim (Minggu dan hari libur tidak dihitung). Calculate menyusun jadwal mundur dari sini. |
 | **Spare** | Rentang antara target FG dan tanggal kirim. Boleh dipakai saat jadwal mundur, dengan peringatan. |
@@ -225,6 +226,7 @@ Response `200` (bentuk sama seperti sebelumnya, ditambah field baru):
         "no_jo": "JO-0012",
         "no_booking": null,
         "tahapan_lain": "Cetak 1",
+        "sumber": "jadwal",
         "msg": "Mesin SM sudah dipakai JO-0012 (Cetak 1) pada 2026-06-10 21:00"
       }
     ]
@@ -257,6 +259,7 @@ Sebelum disimpan ke jadwal resmi, backend mengecek ulang bentrok mesin (slot bis
       "no_jo": "JO-0012",
       "no_booking": null,
       "tahapan_lain": "Cetak 1",
+      "sumber": "jadwal",
       "msg": "Mesin R700 sudah dipakai JO-0012 (Cetak 1) pada 2026-11-19 13:00"
     }
   ]
@@ -301,7 +304,7 @@ Response `200`:
     "to": "2026-11-24 00:00",
     "slots": [
       { "waktu": "2026-11-18 14:00", "status": "kosong", "zona": "kuning" },
-      { "waktu": "2026-11-18 15:00", "status": "terisi", "zona": "merah", "no_jo": "JO-0012", "no_booking": null, "tahapan": "Cetak 1" },
+      { "waktu": "2026-11-18 15:00", "status": "terisi", "zona": "merah", "no_jo": "JO-0012", "no_booking": null, "tahapan": "Cetak 1", "sumber": "jadwal" },
       { "waktu": "2026-11-18 16:00", "status": "di_luar_shift", "zona": null },
       { "waktu": "2026-11-18 20:00", "status": "lembur", "zona": "hijau" },
       { "waktu": "2026-11-19 10:00", "status": "milik_tiket_ini", "zona": "hijau" }
@@ -317,8 +320,8 @@ Response `200`:
 | `kosong` | Jam kerja, mesin kosong | putih |
 | `lembur` | Jam kerja karena lembur | kuning muda |
 | `di_luar_shift` | Bukan jam kerja | abu-abu arsir |
-| `terisi` | Dipakai JO lain (jadwal resmi). Ada `no_jo` / `no_booking` / `tahapan` | abu-abu gelap |
-| `terisi_draft` | Dipakai tiket lain yang belum di-submit | abu-abu muda |
+| `terisi` | Dipakai JO lain (jadwal resmi). Ada `no_jo` / `no_booking` / `tahapan`, `sumber: "jadwal"` | abu-abu gelap |
+| `terisi_draft` | Dipakai tiket lain yang belum di-submit. Ada `no_jo` / `no_booking` / `tahapan`, `sumber: "draft"` | abu-abu muda |
 | `milik_tiket_ini` | Slot tiket ini sendiri di mesin yang sama | warna bar tahapan |
 
 `zona` (kalau tahapan **dimulai** di jam itu):
@@ -484,11 +487,13 @@ Bentuk `conflicts[]` / `warnings[]`:
 
 | `rule` | Field tambahan |
 |---|---|
-| R1 | `id_tahapan`, `tahapan`, `mesin`, `waktu`, `no_jo`, `no_booking`, `tahapan_lain` (ada kalau bentrok di jam tertentu) |
+| R1 | `id_tahapan`, `tahapan`, `mesin`, `waktu`, `no_jo`, `no_booking`, `tahapan_lain`, `sumber` (ada kalau bentrok di jam tertentu) |
 | R2, R3, R4, R5 | `id_tahapan`, `tahapan` |
 | R6 | `spare_terpakai_jam` |
 | R7 | `id_tahapan`, `tahapan`, `waktu` (array) |
-| R8 | `id_tahapan`, `tahapan`, `detail` (array `{ waktu, no_jo, no_booking }`) |
+| R8 | `id_tahapan`, `tahapan`, `detail` (array `{ waktu, no_jo, no_booking, sumber }`) |
+
+`sumber` = asal jam mesin yang terpakai: `"jadwal"` (tabel `jadwal_produksi`, sudah submit; dipakai R1) atau `"draft"` (tiket lain yang sudah calculate tapi belum submit; dipakai R8).
 
 Error `400` contoh: `jenis harus salah satu dari: geser, ubah_parameter`, `new_start wajib diisi, format YYYY-MM-DD HH:mm`, `kapasitas_per_jam harus angka lebih dari 0`, `Tahapan FG tidak bisa diubah langsung`, `Jadwal hanya bisa diubah untuk tiket yang sudah di-calculate dan belum di-submit`.
 
@@ -628,7 +633,7 @@ Response `200`:
       { "id_tahapan": 1201, "tahapan": "Cetak 1", "mesin": "SM", "jumlah_jam": 3, "no_jo": ["JO-0012"] }
     ],
     "conflicts": [
-      { "rule": "R1", "id_tahapan": 1201, "tahapan": "Cetak 1", "mesin": "SM", "waktu": "2026-06-10 21:00", "no_jo": "JO-0012", "no_booking": null, "tahapan_lain": "Cetak 1", "msg": "Mesin SM sudah dipakai JO-0012 (Cetak 1) pada 2026-06-10 21:00" }
+      { "rule": "R1", "id_tahapan": 1201, "tahapan": "Cetak 1", "mesin": "SM", "waktu": "2026-06-10 21:00", "no_jo": "JO-0012", "no_booking": null, "tahapan_lain": "Cetak 1", "sumber": "jadwal", "msg": "Mesin SM sudah dipakai JO-0012 (Cetak 1) pada 2026-06-10 21:00" }
     ]
   }
 }
@@ -979,7 +984,10 @@ Tahapan yang dicentang dirapatkan ke tahapan di sebelahnya. Kalau posisinya suda
 Hanya tahapan yang bersebelahan dengan rangkaian yang bergeser yang bisa dicentang. Centang dulu tahapan di antaranya.
 
 **Kenapa beberapa tahapan selalu bergeser bersama?**
-Tahapan tgl yang berurutan (misalnya Plate lalu tahapan lain yang mesinnya tidak ada di master) menjadi satu grup (`grup_tgl` sama) dan berbagi rentang tanggal, jadi selalu bergeser bersama.
+Tahapan tgl yang berurutan (misalnya dua tahapan yang mesinnya tidak ada di master) menjadi satu grup (`grup_tgl` sama) dan berbagi rentang tanggal, jadi selalu bergeser bersama. Plate tidak ikut grup: Plate selalu bergeser sendiri.
+
+**Kenapa Plate tidak bisa `ubah_parameter`?**
+Plate selalu 1 jam dengan jeda 1 hari kerja sebelum tahapan berikutnya, jadi tidak ada kapasitas atau drying yang bisa diubah. Endpoint simulate/apply membalas 400. Pakai `geser` untuk memindah Plate.
 
 **Kenapa calculate tidak langsung menghindari jam yang bentrok?**
 Supaya jadwal tidak bergeser jauh tanpa diketahui. Contohnya kalau mesin penuh seminggu, pencarian otomatis bisa memajukan tahapan lebih dari seminggu. Sekarang bentrok ditampilkan, dan setiap pergeseran terlihat di preview (`geser_jam`) sebelum disimpan.

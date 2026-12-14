@@ -33,6 +33,8 @@ const {
   unitMulai,
   unitDryingSelesai,
   unitMaxDrying,
+  setPlateDrying,
+  DURASI_JAM_PLATE,
   placeUnitForward,
   placeUnitBackward,
   findMesinConflicts,
@@ -155,7 +157,8 @@ const loadAdjustContextByTiket = async (
       );
     }
     s.slots = s.isTgl || i === last ? [] : slotsByStage.get(s.id) || [];
-    s.durasi = s.isTgl ? 0 : s.slots.length;
+    // plate lama (calculate sebelum plate punya slot) tidak punya slot: durasi tetap 1
+    s.durasi = s.isTgl ? 0 : s.isPlate ? DURASI_JAM_PLATE : s.slots.length;
     // tahapan per jam: posisi diambil dari slot (sumber kebenaran);
     // tahapan tgl & FG: dari kolom produksi_mulai / produksi_selesai
     if (s.slots.length) {
@@ -186,6 +189,11 @@ const loadAdjustContextByTiket = async (
     mesinList: names,
     isLemburGlobal,
     transaction,
+  });
+  // Plate: drying = jeda 1 hari kerja sejak mulai (bukan drying_time),
+  // butuh ctx untuk hitung hari kerja
+  stages.forEach((s, i) => {
+    if (s.isPlate && i !== last) setPlateDrying(s, ctx);
   });
   const targetFG = tiket.tgl_target_fg
     ? parseLocalDateTime(String(tiket.tgl_target_fg).slice(0, 10))
@@ -227,6 +235,12 @@ const validateBody = (body, stage) => {
   const adaDrying = body.drying_time !== undefined && body.drying_time !== null;
   if (!adaKapasitas && !adaDrying) {
     throw httpError(400, "isi kapasitas_per_jam dan/atau drying_time");
+  }
+  if (stage.isPlate) {
+    throw httpError(
+      400,
+      `tahapan ${stage.tahapan} selalu 1 jam dengan jeda 1 hari kerja, tidak ada kapasitas/drying yang bisa diubah. Gunakan jenis geser.`
+    );
   }
   if (adaKapasitas) {
     if (stage.isTgl) {
@@ -321,6 +335,7 @@ const evaluatePlan = (C, orig, stages, units, info) => {
           waktu_label: fmtWaktuIndo(t),
           no_jo: o.no_jo,
           no_booking: o.no_booking,
+          sumber: o.sumber,
         });
     }
     if (draft.length) {
@@ -435,6 +450,7 @@ const simulateInternal = (C, idTahapan, body) => {
             no_jo: o.no_jo,
             no_booking: o.no_booking,
             tahapan_lain: o.tahapan,
+            sumber: o.sumber,
             msg: `Mesin ${target.mesin} sudah dipakai ${o.no_jo || o.no_booking} (${o.tahapan}) pada ${fmtWaktuIndo(slot)}`,
           });
         }
@@ -648,14 +664,12 @@ const availabilityFromContext = (C, idTahapan, query = {}) => {
       status,
       zona,
     };
-    if (o) {
-      item.no_jo = o.no_jo;
-      item.no_booking = o.no_booking;
-      item.tahapan = o.tahapan;
-    } else if (d) {
-      item.no_jo = d.no_jo;
-      item.no_booking = d.no_booking;
-      item.tahapan = d.tahapan;
+    const pemakai = o || d;
+    if (pemakai) {
+      item.no_jo = pemakai.no_jo;
+      item.no_booking = pemakai.no_booking;
+      item.tahapan = pemakai.tahapan;
+      item.sumber = pemakai.sumber; // "jadwal" / "draft"
     }
     slots.push(item);
   }
@@ -1124,6 +1138,7 @@ const checkSubmitConflicts = async (tiket, stagesWithSlots, { transaction } = {}
         no_jo: o.no_jo,
         no_booking: o.no_booking,
         tahapan_lain: o.tahapan,
+        sumber: o.sumber,
         msg: `Mesin ${s.mesin} sudah dipakai ${o.no_jo || o.no_booking} (${o.tahapan}) pada ${fmtWaktuIndo(d)}`,
       });
     }

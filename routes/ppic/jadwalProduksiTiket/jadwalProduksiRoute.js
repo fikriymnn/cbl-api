@@ -83,6 +83,12 @@ router.delete(
   jadwalProduksiController.cancelJadwalProduksi
 );
 
+// bulk cancel: body { ids: [1, 2, 3], note_cancel }
+router.delete(
+  "/ppic/jadwalProduksi/cancel",
+  jadwalProduksiController.bulkCancelJadwalProduksi
+);
+
 // router.put(
 //   "/ppic/jadwalProduksi/simpan/:id",
 //   jadwalProduksiController.simapanCalculateTiketJadwalProduksi

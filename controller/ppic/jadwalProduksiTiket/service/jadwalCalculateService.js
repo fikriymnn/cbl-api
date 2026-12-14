@@ -22,8 +22,15 @@ const {
 
 // jumlah hari kerja antara target FG dan tanggal kirim (spare)
 const SPARE_HARI_KERJA = 2;
-// jatah tahapan "tgl" (Plate / mesin tidak ada di master)
+// jatah tahapan "tgl" (mesin tidak ada di master, dsb.)
 const HARI_KERJA_TAHAPAN_TGL = 2;
+// Plate: mulai 1 hari kerja sebelum tahapan berikutnya, durasi 1 jam.
+// Jeda 1 hari kerja ini menggantikan drying_time plate (drying_time diabaikan).
+const HARI_KERJA_JEDA_PLATE = 1;
+const DURASI_JAM_PLATE = 1;
+
+const isPlateTahapan = (tahapan) =>
+  String(tahapan || "").toLowerCase().includes("plate");
 
 const httpError = (status, payload) => {
   const err = new Error(
@@ -59,6 +66,11 @@ const toTiket = (row) => ({
 
 const toStage = (row) => {
   const from = row.from;
+  const bukanPerJam = from !== "druk" && from !== "pcs";
+  // Plate (from = "tgl"): 1 slot per jam di mesinnya, lihat placePlate*
+  const isPlate = bukanPerJam && isPlateTahapan(row.tahapan);
+  // tahapan tanpa slot per jam: mesin tidak ada di master
+  const isTgl = bukanPerJam && !isPlate;
   return {
     id: row.id,
     id_tiket_jadwal_produksi: row.id_tiket_jadwal_produksi,
@@ -66,8 +78,8 @@ const toStage = (row) => {
     tahapan: row.tahapan,
     tahapan_ke: row.tahapan_ke,
     from,
-    // tahapan tanpa slot per jam: Plate / mesin tidak ada di master
-    isTgl: from !== "druk" && from !== "pcs",
+    isTgl,
+    isPlate,
     nama_kategori: row.nama_kategori,
     kategori: row.kategori,
     kategori_drying_time: row.kategori_drying_time,
@@ -113,7 +125,11 @@ const computeDuration = (stage, tiket) => {
   const hoursSettingUp = stage.setting != 0 ? Math.ceil(stage.setting / 60) : 0;
   stage.total_waktu_produksi = hoursSettingUp + stage.kapasitas;
   stage.total_waktu = stage.drying_time + hoursSettingUp + stage.kapasitas;
-  stage.durasi = stage.isTgl ? 0 : Math.ceil(stage.total_waktu_produksi);
+  stage.durasi = stage.isPlate
+    ? DURASI_JAM_PLATE
+    : stage.isTgl
+      ? 0
+      : Math.ceil(stage.total_waktu_produksi);
   return stage;
 };
 
@@ -131,10 +147,60 @@ const layOptions = (stage, { ctx, occ, meta, skipOccupied }) => ({
       : null,
 });
 
+// Plate: drying = jeda 1 hari kerja sejak mulai (bukan drying_time).
+// max dengan selesai supaya plate hasil calculate lama (jendela 2 hari) tetap wajar.
+const setPlateDrying = (stage, ctx) => {
+  const jeda = ctx.addWorkingDays(stage.mulai, HARI_KERJA_JEDA_PLATE);
+  stage.drying_mulai = stage.selesai;
+  stage.drying_selesai = jeda > stage.selesai ? jeda : new Date(stage.selesai);
+};
+
+// slot plate masuk tiket_jadwal_produksi_per_jam -> jadwal_produksi saat submit,
+// jadi ikut dicek bentrok mesin (R1) seperti tahapan per jam
+const setPlateSlot = (stage, slots, ctx) => {
+  stage.slots = slots;
+  stage.mulai = new Date(slots[0]);
+  stage.selesai = addHours(slots[slots.length - 1], 1);
+  setPlateDrying(stage, ctx);
+};
+
+const plateLayOptions = (stage, env) => ({
+  ...layOptions(stage, env),
+  durasi: DURASI_JAM_PLATE,
+});
+
+/**
+ * Plate MAJU: 1 jam di jam kerja pertama mulai `start`
+ * (jam mesin yang terisi dilewati kalau env.skipOccupied).
+ */
+const placePlateForward = (stage, start, env) => {
+  const slots = layForward({ start, ...plateLayOptions(stage, env) });
+  if (!slots || !slots.length) return false;
+  setPlateSlot(stage, slots, env.ctx);
+  return true;
+};
+
+/**
+ * Plate MUNDUR: `next` = mulai tahapan berikutnya. Plate mulai 1 hari kerja
+ * sebelumnya di jam yang sama; kalau jam itu bukan jam kerja, pakai jam kerja
+ * terakhir sebelumnya.
+ */
+const placePlateBackward = (stage, next, env) => {
+  const target = env.ctx.subtractWorkingDays(next, HARI_KERJA_JEDA_PLATE);
+  const slots = layBackward({
+    end: addHours(floorHour(target), 1),
+    ...plateLayOptions(stage, env),
+  });
+  if (!slots || !slots.length) return false;
+  setPlateSlot(stage, slots, env.ctx);
+  return true;
+};
+
 /**
  * Susun tahapan MAJU mulai `start`. Return false kalau tidak ketemu jam kerja.
  */
 const placeForward = (stage, start, env) => {
+  if (stage.isPlate) return placePlateForward(stage, start, env);
   if (stage.isTgl) {
     stage.slots = [];
     stage.mulai = new Date(start);
@@ -156,6 +222,7 @@ const placeForward = (stage, start, env) => {
  * Susun tahapan MUNDUR sehingga selesai paling lambat `end`.
  */
 const placeBackward = (stage, end, env) => {
+  if (stage.isPlate) return placePlateBackward(stage, end, env);
   if (stage.isTgl) {
     stage.slots = [];
     stage.selesai = new Date(end);
@@ -176,15 +243,17 @@ const placeBackward = (stage, end, env) => {
 /* ---- unit penjadwalan ----
  * Tahapan "tgl" yang berurutan membentuk satu GRUP yang berbagi jendela
  * 2 hari kerja yang sama (perilaku calculate sebelumnya) dan selalu bergeser
- * bersama. Tahapan lain = unit sendiri. FG (tahapan terakhir) tidak masuk unit.
+ * bersama. Tahapan lain (termasuk Plate) = unit sendiri.
+ * FG (tahapan terakhir) tidak masuk unit.
  */
 const buildUnits = (stages) => {
   const units = [];
   const last = stages.length - 1;
   for (let i = 0; i < last; i++) {
+    const s = stages[i];
     const prev = units[units.length - 1];
-    if (stages[i].isTgl && prev && prev.isTgl) prev.idx.push(i);
-    else units.push({ idx: [i], isTgl: stages[i].isTgl });
+    if (s.isTgl && prev && prev.isTgl) prev.idx.push(i);
+    else units.push({ idx: [i], isTgl: s.isTgl, isPlate: !!s.isPlate });
   }
   return units;
 };
@@ -196,8 +265,11 @@ const unitDryingSelesai = (stages, u) =>
     (max, s) => (s.drying_selesai > max ? s.drying_selesai : max),
     stages[u.idx[0]].drying_selesai
   );
+// Plate: 0, karena jedanya (1 hari kerja) sudah dihitung di placePlateBackward
 const unitMaxDrying = (stages, u) =>
-  Math.max(...unitStages(stages, u).map((s) => s.drying_time || 0));
+  u.isPlate
+    ? 0
+    : Math.max(...unitStages(stages, u).map((s) => s.drying_time || 0));
 
 const setTglWindow = (stages, u, mulai, selesai) => {
   for (const s of unitStages(stages, u)) {
@@ -242,6 +314,7 @@ const findMesinConflicts = (env, stages) => {
           no_jo: o.no_jo,
           no_booking: o.no_booking,
           tahapan_lain: o.tahapan,
+          sumber: o.sumber,
           msg: `Mesin ${s.mesin} sudah dipakai ${o.no_jo || o.no_booking} (${o.tahapan}) pada ${fmtWaktuIndo(slot)}`,
         });
       }
@@ -478,6 +551,9 @@ const calculateTiket = async (id, { isLembur = false, transaction } = {}) => {
 
 module.exports = {
   SPARE_HARI_KERJA,
+  HARI_KERJA_JEDA_PLATE,
+  DURASI_JAM_PLATE,
+  setPlateDrying,
   httpError,
   addDays,
   toTiket,
