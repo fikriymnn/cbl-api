@@ -110,7 +110,13 @@ const MasterKodeProduksi = db.define(
       },
     },
 
+    // lama (id ms_department), tidak dipakai lagi untuk tiket; histori saja
     target_department: {
+      type: DataTypes.JSON,
+      allowNull: true,
+    },
+    // daftar id ms_divisi tujuan tiket, mis. [11, 24]
+    target_divisi: {
       type: DataTypes.JSON,
       allowNull: true,
     },

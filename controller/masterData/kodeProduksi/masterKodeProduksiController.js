@@ -4,6 +4,7 @@ const MasterKategoriKendala = require("../../../model/masterData/kodeProduksi/ma
 const MasterKriteriaKendala = require("../../../model/masterData/kodeProduksi/masterKriteriaKendalaModel");
 const MasterTahapan = require("../../../model/masterData/tahapan/masterTahapanModel");
 const db = require("../../../config/database");
+const { parseDivisiIds } = require("../../../helper/targetDivisiFunction");
 
 const MasterKodeProduksiController = {
   getMasterKodeProduksi: async (req, res) => {
@@ -204,7 +205,7 @@ const MasterKodeProduksiController = {
       id_kriteria_frekuensi_qc,
       id_kriteria_frekuensi_mtc,
       id_kategori_kendala,
-      target_department,
+      target_divisi,
     } = req.body;
     const t = await db.transaction();
     if (!proses_produksi)
@@ -245,7 +246,7 @@ const MasterKodeProduksiController = {
           id_kriteria_frekuensi_qc,
           id_kriteria_frekuensi_mtc,
           id_kategori_kendala,
-          target_department,
+          target_divisi: parseDivisiIds(target_divisi),
         },
         { transaction: t }
       );
@@ -281,7 +282,7 @@ const MasterKodeProduksiController = {
       id_kriteria_frekuensi_qc,
       id_kriteria_frekuensi_mtc,
       id_kategori_kendala,
-      target_department,
+      target_divisi,
     } = req.body;
     const t = await db.transaction();
 
@@ -307,7 +308,9 @@ const MasterKodeProduksiController = {
       if (id_kriteria_frekuensi_mtc)
         obj.id_kriteria_frekuensi_mtc = id_kriteria_frekuensi_mtc;
       if (id_kategori_kendala) obj.id_kategori_kendala = id_kategori_kendala;
-      if (target_department) obj.target_department = target_department;
+      // dikirim [] untuk mengosongkan
+      if (target_divisi !== undefined)
+        obj.target_divisi = parseDivisiIds(target_divisi);
 
       const checkData = await MasterKodeProduksi.findByPk(_id);
       if (!checkData)

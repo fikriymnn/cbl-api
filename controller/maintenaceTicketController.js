@@ -1,6 +1,7 @@
 const { Op } = require("sequelize");
 const Ticket = require("../model/maintenaceTicketModel");
 const TicketDepartment = require("../model/maintenanceTicketDepartmentModel");
+const { salinTujuan } = require("../helper/targetDivisiFunction");
 const Users = require("../model/userModel");
 const userActionMtc = require("../model/mtc/userActionMtc");
 const { createMasalahSparepart } = require("./mtc/sparepartProblem");
@@ -364,7 +365,7 @@ const ticketController = {
       maksimal_kedatangan_tiket,
       maksimal_periode_kedatangan_tiket,
       maksimal_waktu_pengerjaan,
-      data_department,
+      data_divisi, // [{ id_divisi, divisi }]
     } = req.body;
 
     const t = await db.transaction();
@@ -443,13 +444,12 @@ const ticketController = {
         { transaction: t }
       );
 
-      if (data_department) {
-        for (let index = 0; index < data_department.length; index++) {
-          const department = await TicketDepartment.create(
+      if (data_divisi) {
+        for (const item of data_divisi) {
+          await TicketDepartment.create(
             {
               id_ticket: dataTicket.id,
-              id_department: data_department[index].id_department,
-              department: data_department[index].department,
+              ...salinTujuan(item),
             },
             { transaction: t }
           );
@@ -514,7 +514,7 @@ const ticketController = {
         include: [
           {
             model: TicketDepartment,
-            as: "data_department",
+            as: "data_divisi",
           },
         ],
         transaction: t,

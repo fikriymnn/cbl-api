@@ -5,6 +5,10 @@ const { createNcrWaktu } = require("../qc/ncr/service/ncrTicketService");
 const KendalaLkhTiket = require("../../model/kendalaLkh/kendalaLkhTiketModel");
 const Users = require("../../model/userModel");
 const db = require("../../config/database");
+const {
+  parseIdList,
+  batasiKeDivisiBawahan,
+} = require("../../helper/targetDivisiFunction");
 
 const KendalaLkhTiketController = {
   getKendalaLkhTiket: async (req, res) => {
@@ -18,8 +22,11 @@ const KendalaLkhTiketController = {
       end_date,
       limit,
       page,
-      id_department,
+      id_divisi, // boleh lebih dari satu: ?id_divisi=11,24
+      divisi,
+      id_department, // tiket lama (sebelum pakai divisi)
       department,
+      divisi_bawahan, // "true": hanya tiket untuk divisi bawahan user login
     } = req.query;
     try {
       //console.log(req.query);
@@ -33,6 +40,27 @@ const KendalaLkhTiketController = {
       if (jenis_kendala) obj.jenis_kendala = jenis_kendala;
       if (nama_customer) obj.nama_customer = nama_customer;
       if (mesin) obj.mesin = mesin;
+      let idDivisi = parseIdList(id_divisi);
+      if (idDivisi && !idDivisi.length)
+        return res.status(400).json({ msg: "id_divisi tidak valid" });
+      if (divisi_bawahan === "true") {
+        idDivisi = await batasiKeDivisiBawahan(
+          req.user.id,
+          idDivisi ?? [],
+          id_divisi,
+        );
+        // user tanpa divisi bawahan tidak boleh melihat tiket siapa pun
+        if (!idDivisi.length)
+          return res
+            .status(200)
+            .json(
+              page && limit
+                ? { total_page: 0, data: [], offset: page, limit: limit }
+                : { data: [] },
+            );
+      }
+      if (idDivisi) obj.id_divisi = { [Op.in]: idDivisi };
+      if (divisi) obj.divisi = divisi;
       if (id_department) obj.id_department = id_department;
       if (department) obj.department = department;
 
@@ -128,9 +156,10 @@ const KendalaLkhTiketController = {
           id_pelapor: dataKendalaLkhTiket.id_inspektor,
           id_pelapor_p1: dataKendalaLkhTiket.id_inspektor_p1,
           nama_pelapor: dataKendalaLkhTiket.nama_inspektor,
-          department_pelapor: dataKendalaLkhTiket.department,
+          department_pelapor:
+            dataKendalaLkhTiket.divisi ?? dataKendalaLkhTiket.department,
         },
-        departments: [dataKendalaLkhTiket],
+        tujuan: [dataKendalaLkhTiket],
         transaction: t,
       });
 

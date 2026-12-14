@@ -10,8 +10,8 @@ Dokumen ini untuk tim frontend. Isinya alur tiket, aturan terbentuknya NCR dan C
 |---|---|---|
 | Tujuan | Mencatat ketidaksesuaian | Mencatat penyebab, perbaikan, dan pencegahannya |
 | Dibuat oleh | Otomatis dari modul lain, atau manual | Otomatis dari NCR, tidak ada input manual |
-| Isi | Header + department + poin ketidaksesuaian | Header per department + poin ketidaksesuaian |
-| Pemeriksa | QA lalu MR | Department mengisi, lalu QA dan MR memverifikasi |
+| Isi | Header + divisi tujuan + poin ketidaksesuaian | Header per divisi + poin ketidaksesuaian |
+| Pemeriksa | QA lalu MR | Divisi mengisi, lalu QA dan MR memverifikasi |
 | Nomor | `NCR-0001/CBL/1126` | `CAPA-0001/CBL/1126` |
 
 Alur besarnya:
@@ -30,10 +30,10 @@ Alur besarnya:
                      │ sesuai
                      ├── tipe frekuensi, belum melewati batas ──► selesai (history, tanpa CAPA)
                      ▼
-     [CAPA dibuat, satu tiket per department]
+     [CAPA dibuat, satu tiket per divisi]
                      │
                      ▼
-     [Department mengisi analisa dan perbaikan]  ◄────────┐
+     [Divisi mengisi analisa dan perbaikan]      ◄────────┐
                      │                                    │
                      ▼                                    │ tidak sesuai
               [Verifikasi QA] ────────────────────────────┤ (di tolak qa / di tolak mr)
@@ -77,7 +77,7 @@ Catatan:
 
 Berlaku untuk semua tipe:
 
-- NCR harus punya minimal satu department. Tiap department menjadi **satu tiket CAPA**, dengan poin ketidaksesuaiannya masing-masing.
+- NCR harus punya minimal satu divisi tujuan. Tiap divisi menjadi **satu tiket CAPA**, dengan poin ketidaksesuaiannya masing-masing.
 - CAPA menyimpan `id_ncr`, jadi NCR asalnya bisa diambil lewat `GET /ncr/:id`.
 
 > Relasi `qa` dan `mr` bernilai `null` sampai tiket divalidasi. Pastikan tampilan tidak error.
@@ -95,6 +95,36 @@ Semua endpoint NCR dan CAPA wajib login, memakai cookie `access_token`. Pastikan
 | Validasi atau status tidak sesuai | 400 | `{ "msg": "..." }` |
 | Error server | 500 | `{ "msg": "..." }` |
 | Create atau update berhasil | 201 | `{ "msg": "create success" }` atau `{ "msg": "update success" }` |
+
+---
+
+## 4a. Tujuan Tiket: Divisi (sebelumnya Department)
+
+Sejak migration `20261214090000-add-divisi-tujuan-ke-tiket-mtc-kendala-ncr-capa`, tujuan tiket diambil dari **divisi** (`ms_divisi`), bukan department:
+
+```
+ms_kode_produksi.target_divisi -> tiket Maintenance / Kendala LKH -> NCR -> CAPA
+```
+
+Daftar lengkap perubahan untuk frontend (master, tiket Maintenance, Kendala LKH, checklist) ada di [frontend-divisi-tujuan-tiket.md](frontend-divisi-tujuan-tiket.md).
+
+| Tabel | Kolom baru | Relasi di response |
+|---|---|---|
+| `ms_kode_produksi` | `target_divisi` | - |
+| `ticket_mtc_department` | `id_divisi`, `divisi` | `data_divisi` (sebelumnya `data_department`) |
+| `kendala_lkh_department` | `id_divisi`, `divisi` | `data_divisi` (sebelumnya `data_department`) |
+| `kendala_lkh_tiket` | `id_divisi`, `divisi` | - |
+| `ncr_Department` | `id_divisi`, `divisi` | `data_divisi` (sebelumnya `data_department`) |
+| `capa_tiket` | `id_divisi`, `divisi` | - |
+
+Catatan:
+
+- Kolom `id_department` / `department` **tetap ada** dan tetap dikembalikan. Tiket yang dibuat sebelum perubahan hanya berisi department (divisi `null`), dan data lama tidak dikonversi. Tampilkan `divisi ?? department`.
+- NCR `qty` dari inspeksi QC **masih memakai department** (belum diganti), jadi baris `data_divisi` miliknya berisi `id_department` / `department`, dan CAPA turunannya juga.
+- Body create: `data_divisi: [{ id_divisi, divisi }]` untuk `POST` tiket maintenance dan kendala LKH; NCR manual lihat 5.3.
+- Filter `id_divisi` (boleh dipisah koma) tersedia di `GET` tiket kendala LKH, NCR, dan CAPA. Filter `id_department` tetap ada untuk tiket lama.
+- `department_pelapor` tidak berubah: isinya bagian pelapor, bukan tujuan tiket.
+- `ncr_ketidaksesuaian.id_department` adalah id baris `ncr_Department`, bukan id master. Tidak ikut berubah.
 
 ---
 
@@ -132,8 +162,12 @@ Backend menolak validasi yang tidak sesuai tahapnya dengan HTTP 400. Tampilkan `
 | `tanggal` | Format `YYYY-MM-DD`, mencakup satu hari penuh |
 | `id_user` | Filter `id_pelapor` |
 | `id_pelapor_p1` | Filter `id_pelapor_p1` |
+| `id_divisi` | ID divisi tujuan, boleh lebih dari satu: `?id_divisi=11,24` (cocok dengan `divisi_bawahan` user) |
+| `divisi` | Nama divisi tujuan |
+| `divisi_bawahan` | `true`: hanya NCR untuk divisi bawahan user login (dibaca dari data user terbaru, bukan dari token). Jika `id_divisi` ikut dikirim, hasilnya dibatasi ke divisi yang juga ada di divisi bawahan. User tanpa divisi bawahan mendapat `{ "data": [], "total_page": 0 }` |
+| `id_department`, `department` | Hanya untuk NCR lama dan NCR dari inspeksi QC (lihat bagian 4a) |
 
-> Jangan memakai filter `department` pada `GET /ncr`. Tabel `ncr_tiket` tidak punya kolom itu, jadi request akan error 500.
+Filter divisi/department mengembalikan NCR yang **salah satu** tujuannya cocok, dan `data_divisi` tetap dikembalikan lengkap.
 
 Bentuk response:
 
@@ -146,7 +180,7 @@ Bentuk response:
 
 Kalau `:id` dikirim bersama filter atau pagination, `:id` diabaikan. Untuk detail, panggil `:id` tanpa query.
 
-Relasi lengkap: `pelapor`, `qa`, `mr`, dan `data_department[].data_ketidaksesuaian`.
+Relasi lengkap: `pelapor`, `qa`, `mr`, dan `data_divisi[].data_ketidaksesuaian`.
 
 ```json
 {
@@ -172,11 +206,13 @@ Relasi lengkap: `pelapor`, `qa`, `mr`, dan `data_department[].data_ketidaksesuai
     "pelapor": {},
     "qa": null,
     "mr": null,
-    "data_department": [
+    "data_divisi": [
       {
         "id": 30,
-        "id_department": 2,
-        "department": "HRD",
+        "id_divisi": 11,
+        "divisi": "Maintenance",
+        "id_department": null,
+        "department": null,
         "data_ketidaksesuaian": [
           { "id": 40, "ketidaksesuaian": "Isi temuan", "file": null }
         ]
@@ -200,10 +236,10 @@ Relasi lengkap: `pelapor`, `qa`, `mr`, dan `data_department[].data_ketidaksesuai
   "no_jo": "JO-001",
   "no_io": "IO-001",
   "nama_produk": "Box A",
-  "data_department": [
+  "data_divisi": [
     {
-      "id_department": 2,
-      "department": "HRD",
+      "id_divisi": 11,
+      "divisi": "Maintenance",
       "ketidaksesuaian": [
         { "ketidaksesuaian": "Isi temuan" }
       ]
@@ -214,7 +250,7 @@ Relasi lengkap: `pelapor`, `qa`, `mr`, dan `data_department[].data_ketidaksesuai
 
 - `no_ncr`, `tanggal`, `status`, `tipe_ncr`, `id_jo`, dan `id_io` diisi otomatis. Jangan dikirim.
 - `id_jo` dan `id_io` dicari dari `no_jo` dan `no_io`, dan bernilai `null` jika nomornya tidak ditemukan.
-- `data_department` wajib berupa array. Isi minimal satu department, kalau tidak NCR tidak akan menghasilkan CAPA.
+- `data_divisi` wajib berupa array. Isi minimal satu divisi, kalau tidak NCR tidak akan menghasilkan CAPA.
 - `file` tidak disimpan saat create. Lampiran dikirim lewat update.
 
 ### 5.4 Update
@@ -227,11 +263,11 @@ Relasi lengkap: `pelapor`, `qa`, `mr`, dan `data_department[].data_ketidaksesuai
   "no_jo": "JO-001",
   "no_io": "IO-001",
   "nama_produk": "Box A",
-  "data_department": [
+  "data_divisi": [
     {
       "id": 30,
-      "id_department": 2,
-      "department": "HRD",
+      "id_divisi": 11,
+      "divisi": "Maintenance",
       "data_ketidaksesuaian": [
         { "id": 40, "ketidaksesuaian": "Isi temuan", "file": "nama-file.jpg" }
       ]
@@ -241,11 +277,11 @@ Relasi lengkap: `pelapor`, `qa`, `mr`, dan `data_department[].data_ketidaksesuai
 ```
 
 - Nama field berbeda dari create: `ketidaksesuaian` menjadi `data_ketidaksesuaian`, dan tiap baris wajib punya `id`.
-- `data_department` **wajib dikirim**, minimal `[]`. Kalau tidak, API membalas 500 setelah data header terlanjur berubah.
+- `data_divisi` boleh tidak dikirim jika hanya mengubah header.
 - Endpoint ini hanya mengubah baris yang sudah ada, tidak menambah atau menghapus.
 - **Jangan mengirim `status`.** Perubahan status hanya lewat endpoint validasi.
 
-Untuk mengubah nama department saja: `PUT /ncr/department/:id` dengan body `{ "department": "HRD" }`.
+Untuk mengubah divisi satu baris saja: `PUT /ncr/department/:id` (`:id` = `data_divisi[].id`) dengan body `{ "id_divisi": 11, "divisi": "Maintenance" }`.
 
 ### 5.5 Validasi QA dan MR
 
@@ -263,6 +299,50 @@ Untuk mengubah nama department saja: `PUT /ncr/department/:id` dengan body `{ "d
 | Status tiket bukan tahap QA | 400 | `tiket tidak dalam status menunggu validasi qa` |
 | Status tiket bukan tahap MR | 400 | `tiket tidak dalam status menunggu validasi mr` |
 
+### 5.6 Rekap per Divisi
+
+`GET /ncr/rekap/divisi`
+
+Jumlah NCR per divisi tujuan, dengan rincian per status.
+
+| Param | Keterangan |
+|---|---|
+| `start_date`, `end_date` | Format `YYYY-MM-DD`, berdasarkan `tanggal` NCR. Boleh salah satu saja |
+| `tipe_ncr` | `frekuensi`, `qty`, `waktu`, atau `manual` |
+| `status` | Filter satu status |
+| `bagian_tiket` | `incoming` atau `history` |
+| `id_divisi` | Hanya divisi tertentu, boleh dipisah koma: `?id_divisi=11,24` |
+| `divisi_bawahan` | `true`: hanya divisi bawahan user login, aturannya sama dengan 5.2 |
+
+```json
+{
+  "total_ncr": 9,
+  "tanpa_divisi": 1,
+  "data": [
+    {
+      "id_divisi": 11,
+      "divisi": "Maintenance",
+      "total": 6,
+      "per_status": {
+        "menunggu validasi qa": 3,
+        "menunggu validasi mr": 0,
+        "di tolak qa": 0,
+        "di tolak mr": 0,
+        "di teruskan ke capa": 2,
+        "selesai": 1
+      }
+    }
+  ]
+}
+```
+
+- `data` berisi **semua divisi aktif**, termasuk yang jumlahnya 0, diurutkan dari `total` terbesar. Jika `id_divisi` atau `divisi_bawahan` dikirim, hanya divisi tersebut yang muncul. Divisi nonaktif hanya muncul jika masih punya NCR.
+- NCR dengan dua divisi tujuan dihitung di **kedua** divisi. Karena itu jumlah `total` semua divisi bisa lebih besar dari `total_ncr`, yaitu jumlah NCR unik.
+- `tanpa_divisi`: jumlah NCR yang tujuannya masih department (NCR lama dan NCR dari inspeksi QC). Bernilai `null` jika difilter per divisi.
+- `per_status` selalu berisi enam status di atas. Status lain yang ada di data lama ikut muncul sebagai key tambahan.
+- NCR yang tidak punya tujuan sama sekali tidak dihitung.
+- User tanpa divisi bawahan dengan `divisi_bawahan=true` mendapat `{ "total_ncr": 0, "tanpa_divisi": null, "data": [] }`.
+
 ---
 
 ## 6. CAPA
@@ -272,19 +352,19 @@ Untuk mengubah nama department saja: `PUT /ncr/department/:id` dengan body `{ "d
 | Aksi | Endpoint | `status` hasil | `bagian_tiket` hasil |
 |---|---|---|---|
 | Terbentuk dari NCR | otomatis | `incoming` | `incoming` |
-| Department submit | `POST /capa/submit/:id` | `menunggu verifikasi qa` | tetap |
+| Divisi submit | `POST /capa/submit/:id` | `menunggu verifikasi qa` | tetap |
 | QA sesuai | `PUT /capa/verifikasiQa/:id` | `menunggu verifikasi mr` | `incoming` |
 | QA tidak sesuai | `PUT /capa/verifikasiQa/:id` | `di tolak qa` | `incoming` |
 | MR sesuai | `PUT /capa/verifikasiMr/:id` | `di teruskan` | `history` |
 | MR tidak sesuai | `PUT /capa/verifikasiMr/:id` | `di tolak mr` | `incoming` |
 
 > Backend **belum memvalidasi** status saat transisi CAPA. FE wajib menampilkan tombol sesuai status:
-> - `incoming` / `di tolak qa` / `di tolak mr` → form isian dan tombol **Submit** untuk department
+> - `incoming` / `di tolak qa` / `di tolak mr` → form isian dan tombol **Submit** untuk divisi
 > - `menunggu verifikasi qa` → **Sesuai** / **Tidak Sesuai** untuk QA
 > - `menunggu verifikasi mr` → **Sesuai** / **Tidak Sesuai** untuk MR
 > - `di teruskan` → hanya lihat
 
-Saat tiket ditolak, tampilkan `catatan_verifikasi_qa` atau `catatan_verifikasi_mr` agar department tahu yang harus diperbaiki.
+Saat tiket ditolak, tampilkan `catatan_verifikasi_qa` atau `catatan_verifikasi_mr` agar divisi tahu yang harus diperbaiki.
 
 ### 6.2 List dan Detail
 
@@ -297,8 +377,10 @@ Saat tiket ditolak, tampilkan `catatan_verifikasi_qa` atau `catatan_verifikasi_m
 | `statusNotEqual` | Kecualikan satu status. Menggantikan `status` jika dikirim bersamaan |
 | `bagian_tiket` | `incoming` atau `history` |
 | `tanggal` | Format `YYYY-MM-DD`, mencakup satu hari penuh |
-| `department` | Nama department |
-| `id_department` | ID department |
+| `id_divisi` | ID divisi, boleh lebih dari satu: `?id_divisi=11,24` |
+| `divisi` | Nama divisi |
+| `id_department`, `department` | Hanya untuk CAPA dari NCR lama / inspeksi QC |
+| `divisi_bawahan` | `true`: hanya CAPA untuk divisi bawahan user login. Aturannya sama dengan NCR (5.2). User tanpa divisi bawahan mendapat `{ "data": [], "total_page": 0 }` |
 
 Bentuk response sama dengan NCR. Relasi lengkap: `pelapor`, `qa`, `mr`, `data_ketidaksesuaian`. Request tanpa filter, pagination, dan `:id` hanya menyertakan `pelapor`.
 
@@ -310,8 +392,10 @@ Bentuk response sama dengan NCR. Relasi lengkap: `pelapor`, `qa`, `mr`, `data_ke
     "no_capa": "CAPA-0001/CBL/1126",
     "status": "incoming",
     "bagian_tiket": "incoming",
-    "id_department": 2,
-    "department": "HRD",
+    "id_divisi": 11,
+    "divisi": "Maintenance",
+    "id_department": null,
+    "department": null,
     "nama_pelapor": "Nama QC",
     "tanggal_lapor": "2026-11-09T02:15:00.000Z",
     "tanggal": "2026-11-09T05:00:00.000Z",
@@ -343,7 +427,7 @@ Bentuk response sama dengan NCR. Relasi lengkap: `pelapor`, `qa`, `mr`, `data_ke
 }
 ```
 
-### 6.3 Submit oleh Department
+### 6.3 Submit oleh Divisi
 
 `POST /capa/submit/:id`
 
@@ -398,13 +482,13 @@ Path mengikuti data menu di `seeder/menuSeeder.js`.
 | QA, antrean CAPA | `/qc/qms/capa` | `GET /capa?status=menunggu verifikasi qa&page=1&limit=10` |
 | MR, antrean NCR | `/mr/qms/ncr` | `GET /ncr?status=menunggu validasi mr&page=1&limit=10` |
 | MR, antrean CAPA | `/mr/qms/capa` | `GET /capa?status=menunggu verifikasi mr&page=1&limit=10` |
-| Department, CAPA masuk | sesuai menu department | `GET /capa?id_department=<id>&bagian_tiket=incoming&page=1&limit=10` |
+| Divisi, CAPA masuk | sesuai menu divisi | `GET /capa?divisi_bawahan=true&bagian_tiket=incoming&page=1&limit=10` |
 | Laporan NCR | `/qc/report/ncr`, `/mr/report/ncr`, `/hr/report/ncr`, `/maintenance/report/ncr` | `GET /ncr?bagian_tiket=history&page=1&limit=10` |
 | Laporan CAPA | `/qc/report/capa`, `/mr/report/capa`, `/hr/report/capa`, `/maintenance/report/capa` | `GET /capa?bagian_tiket=history&page=1&limit=10` |
 
 Saran kolom tabel NCR: `no_ncr`, `tipe_ncr`, `kategori_laporan`, `tanggal`, `no_jo`, `nama_produk`, `nama_pelapor`, `status`.
 
-Saran kolom tabel CAPA: `no_capa`, `department`, `kategori_laporan`, `tanggal_lapor`, `no_jo`, `nama_produk`, `status`.
+Saran kolom tabel CAPA: `no_capa`, `divisi` (fallback `department` untuk tiket lama), `kategori_laporan`, `tanggal_lapor`, `no_jo`, `nama_produk`, `status`.
 
 Tiket lama bisa memiliki `no_ncr`, `no_capa`, `tipe_ncr`, `id_ncr`, `id_jo`, dan `id_io` bernilai `null`. Tampilkan sebagai `-`.
 
@@ -422,7 +506,9 @@ Agar alur otomatis berjalan, isi field berikut pada **Master Kode Produksi** (`/
 | `id_kriteria_frekuensi_produksi` | Batas jumlah tiket per bulan | Batas menjadi 999 |
 | `id_kriteria_waktu_produksi` | Batas waktu dalam **menit** | Batas menjadi 999 menit |
 | `id_kriteria_qty_produksi` | Batas persentase defect untuk NCR `qty`. `value` dalam persen, 1 berarti 1% | NCR `qty` tidak dibuat untuk kode itu |
-| `target_department` | Daftar ID department, contoh `[1, 2]` | NCR tidak menghasilkan CAPA |
+| `target_divisi` | Daftar ID divisi (`ms_divisi`), contoh `[11, 24]`. Kirim array, bukan string. Kirim `[]` untuk mengosongkan | Tiket tanpa tujuan, NCR tidak menghasilkan CAPA |
+
+`target_department` (ID department) sudah tidak dipakai dan tidak bisa diubah lagi lewat API. Isinya dibiarkan sebagai referensi saat mengisi ulang `target_divisi`.
 
 Kriteria `_qc` dan `_mtc` belum dipakai oleh alur ini.
 
@@ -433,6 +519,8 @@ Untuk tipe `qty`, backend membaca kriteria saat inspeksi selesai, mencocokkan ko
 ---
 
 ## 9. Prasyarat Database
+
+Jalankan migration (`npm run migrate`), termasuk `20261214090000-add-divisi-tujuan-ke-tiket-mtc-kendala-ncr-capa` untuk kolom divisi.
 
 Kolom baru berikut harus ada sebelum versi ini berjalan:
 
@@ -474,7 +562,7 @@ SET id_kriteria_frekuensi_produksi = COALESCE(id_kriteria_frekuensi_produksi, id
 
 **Tipe `qty`, lewat validasi**
 
-1. Inspeksi Pond selesai dengan defect melewati `persen_kriteria`, untuk dua department.
+1. Inspeksi Pond selesai dengan defect melewati `persen_kriteria`, untuk dua department (inspeksi QC masih memakai department).
    - NCR `NCR-0001/CBL/1126`, `tipe_ncr: qty`, status `menunggu validasi qa`.
 2. QA memvalidasi `sesuai` → `menunggu validasi mr`.
 3. MR memvalidasi `sesuai` → `di teruskan ke capa`.
@@ -490,7 +578,7 @@ SET id_kriteria_frekuensi_produksi = COALESCE(id_kriteria_frekuensi_produksi, id
    - Setelah QA dan MR memvalidasi `sesuai`, status menjadi `selesai`, tanpa CAPA.
 3. Tiket ke-4 divalidasi QC.
    - NCR terbentuk dengan status `menunggu validasi qa` dan `melebihi_batas: true`.
-   - Setelah QA dan MR memvalidasi `sesuai`, status menjadi `di teruskan ke capa` dan CAPA terbentuk untuk tiap department.
+   - Setelah QA dan MR memvalidasi `sesuai`, status menjadi `di teruskan ke capa` dan CAPA terbentuk untuk tiap divisi.
    - Jika ditolak QA atau MR, CAPA tidak terbentuk.
 4. Tiket ke-5 divalidasi QC → NCR baru terbentuk dan melewati alur yang sama.
 5. Bulan berikutnya hitungan mulai lagi dari awal.

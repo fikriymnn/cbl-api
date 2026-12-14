@@ -2,8 +2,14 @@ const router = require("express").Router();
 const KendalaLkhTiketController = require("../../controller/kendalaLkh/kendalaLkhTiketController");
 const { auth } = require("../../middlewares/authMiddlewares");
 
+// route ini sejak awal tanpa auth; login hanya diwajibkan untuk
+// ?divisi_bawahan=true karena butuh user login (req.user)
+const authJikaDivisiBawahan = (req, res, next) =>
+  req.query.divisi_bawahan === "true" ? auth(req, res, next) : next();
+
 router.get(
   "/kendalaLkhTiket/:id?",
+  authJikaDivisiBawahan,
   KendalaLkhTiketController.getKendalaLkhTiket
 );
 

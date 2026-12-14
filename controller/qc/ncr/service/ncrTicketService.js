@@ -5,6 +5,7 @@ const NcrDepartment = require("../../../../model/qc/ncr/ncrDepartmentModel");
 const NcrKetidaksesuain = require("../../../../model/qc/ncr/ncrKetidaksesuaianModel");
 const Users = require("../../../../model/userModel");
 const { terapkanBatasQty } = require("../../../../helper/batasQtyFunction");
+const { salinTujuan } = require("../../../../helper/targetDivisiFunction");
 
 const NAMA_PROSES = {
   cetak: "Cetak",
@@ -15,9 +16,10 @@ const NAMA_PROSES = {
   amparLem: "Ampar Lem",
 };
 
-// Membuat tiket NCR beserta department dan poin ketidaksesuaiannya.
-// departments: [{ id_department, department, ketidaksesuaian: ["teks", ...] }]
-const createNcr = async ({ data, departments, transaction = null }) => {
+// Membuat tiket NCR beserta divisi tujuan dan poin ketidaksesuaiannya.
+// tujuan: [{ id_divisi, divisi, ketidaksesuaian: ["teks", ...] }]
+// NCR dari inspeksi QC masih mengirim { id_department, department }.
+const createNcr = async ({ data, tujuan, transaction = null }) => {
   const t = transaction || (await db.transaction());
   try {
     const ncr = await NcrTicket.create(
@@ -25,19 +27,19 @@ const createNcr = async ({ data, departments, transaction = null }) => {
       { transaction: t }
     );
 
-    for (const item of departments) {
-      const department = await NcrDepartment.create(
+    for (const item of tujuan) {
+      const ncrTujuan = await NcrDepartment.create(
         {
           id_ncr_tiket: ncr.id,
-          id_department: item.id_department,
-          department: item.department,
+          ...salinTujuan(item),
         },
         { transaction: t }
       );
 
       for (const ketidaksesuaian of item.ketidaksesuaian) {
+        // id_department di sini = id baris ncr_Department, bukan master
         await NcrKetidaksesuain.create(
-          { id_department: department.id, ketidaksesuaian },
+          { id_department: ncrTujuan.id, ketidaksesuaian },
           { transaction: t }
         );
       }
@@ -114,7 +116,8 @@ const createNcrQtyInspeksi = async ({
         department_pelapor: "QUALITY CONTROL",
         nama_pelapor: user.nama,
       },
-      departments: departments.map((department) => ({
+      // inspeksi QC masih memakai department (belum diganti ke divisi)
+      tujuan: departments.map((department) => ({
         id_department: department.id_department,
         department: department.nama_department,
         ketidaksesuaian: [ketidaksesuaian],
@@ -152,9 +155,8 @@ const createNcrFrekuensi = async ({
       no_io: tiket.no_io,
       nama_produk: tiket.nama_produk,
     },
-    departments: tiket.data_department.map((department) => ({
-      id_department: department.id_department,
-      department: department.department,
+    tujuan: tiket.data_divisi.map((item) => ({
+      ...salinTujuan(item),
       ketidaksesuaian: [ketidaksesuaian],
     })),
     transaction,
@@ -167,7 +169,7 @@ const createNcrWaktu = async ({
   kodeKendala,
   durasiMenit,
   pelapor,
-  departments,
+  tujuan,
   transaction,
 }) => {
   if (!(durasiMenit > tiket.maksimal_waktu_pengerjaan)) return null;
@@ -183,9 +185,8 @@ const createNcrWaktu = async ({
       no_io: tiket.no_io,
       nama_produk: tiket.nama_produk,
     },
-    departments: departments.map((department) => ({
-      id_department: department.id_department,
-      department: department.department,
+    tujuan: tujuan.map((item) => ({
+      ...salinTujuan(item),
       ketidaksesuaian: [ketidaksesuaian],
     })),
     transaction,

@@ -2,6 +2,7 @@ const db = require("../../../config/database");
 const { Op, Sequelize, where } = require("sequelize");
 const KendalaLkh = require("../../../model/kendalaLkh/kendalaLkhModel");
 const KendalaLkhDepartment = require("../../../model/kendalaLkh/kendalaLkhDepartmentModel");
+const { salinTujuan } = require("../../../helper/targetDivisiFunction");
 
 const KendalaLkhService = {
   createTiketLkh: async (
@@ -23,7 +24,7 @@ const KendalaLkhService = {
     maksimal_kedatangan_tiket,
     maksimal_periode_kedatangan_tiket,
     maksimal_waktu_pengerjaan,
-    data_department,
+    data_divisi, // [{ id_divisi, divisi }]
     transaction = null,
   ) => {
     const t = transaction || (await db.transaction());
@@ -96,12 +97,11 @@ const KendalaLkhService = {
         { transaction: t },
       );
 
-      for (let index = 0; index < data_department.length; index++) {
-        const department = await KendalaLkhDepartment.create(
+      for (const item of data_divisi) {
+        await KendalaLkhDepartment.create(
           {
             id_kendala_lkh: resKendalaLkh.id,
-            id_department: data_department[index].id_department,
-            department: data_department[index].department,
+            ...salinTujuan(item),
           },
           { transaction: t },
         );

@@ -23,7 +23,7 @@ const {
   creteTicketMtcOs2Service,
 } = require("../mtc/ticketMaintenance/ticketMaintenanceService");
 const { createTiketLkh } = require("../kendalaLkh/service/kendalaLkhService");
-const { resolveTargetDepartment } = require("../../helper/targetDepartmentFunction");
+const { resolveTargetDivisi } = require("../../helper/targetDivisiFunction");
 const InspeksiPotongService = require("../qc/inspeksi/potong/service/inspeksiPotongService");
 const InspeksiCetakService = require("../qc/inspeksi/cetak/service/inspeksiCetakService");
 const InspeksiCoatingService = require("../qc/inspeksi/coating/service/inspeksiCoatingService");
@@ -474,7 +474,7 @@ const ProduksiLkhProsesController = {
             dataKodeProduksi.kriteria_frekuensi_produksi?.value || 999, //maksimal kedatangan tiket
             "Month", //periode kedatangan tiket => belum tau ngambil dari mana, dengan default perbulan
             dataKodeProduksi.kriteria_waktu_produksi?.value || 999, //maksimal waktu pengerjaan
-            await resolveTargetDepartment(dataKodeProduksi.target_department), //target department
+            await resolveTargetDivisi(dataKodeProduksi.target_divisi), //target divisi
             t, //transaction
           );
         } else if (dataKodeProduksi.kategori_kendala != null) {
@@ -499,7 +499,7 @@ const ProduksiLkhProsesController = {
             dataKodeProduksi.kriteria_frekuensi_produksi?.value || 999, //maksimal kedatangan tiket
             "Month", //maksimal periode kedatangan tiket (default month)
             dataKodeProduksi.kriteria_waktu_produksi?.value || 999, //maksimal waktu pengerjaan
-            await resolveTargetDepartment(dataKodeProduksi.target_department), //department
+            await resolveTargetDivisi(dataKodeProduksi.target_divisi), //target divisi
             t, //transaction
           );
           console.log("create all kendala tiket");
@@ -625,7 +625,7 @@ const ProduksiLkhProsesController = {
             dataKodeProduksi.kriteria_frekuensi_produksi?.value || 999, //maksimal kedatangan tiket
             "Month", //periode kedatangan tiket => belum tau ngambil dari mana, dengan default perbulan
             dataKodeProduksi.kriteria_waktu_produksi?.value || 999, //maksimal waktu pengerjaan
-            await resolveTargetDepartment(dataKodeProduksi.target_department), //target department
+            await resolveTargetDivisi(dataKodeProduksi.target_divisi), //target divisi
             t, //transaction
           );
           console.log("create mtc tiket");
@@ -652,7 +652,7 @@ const ProduksiLkhProsesController = {
             dataKodeProduksi.kriteria_frekuensi_produksi?.value || 999, //maksimal kedatangan tiket
             "Month", //maksimal periode kedatangan tiket (default month)
             dataKodeProduksi.kriteria_waktu_produksi?.value || 999, //maksimal waktu pengerjaan
-            await resolveTargetDepartment(dataKodeProduksi.target_department), //department
+            await resolveTargetDivisi(dataKodeProduksi.target_divisi), //target divisi
             t, //transaction
           );
           console.log("create all kendala tiket");

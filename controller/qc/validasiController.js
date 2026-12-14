@@ -16,7 +16,7 @@ const ValidasiController = {
         include: [
           {
             model: KendalaLkhDepartment,
-            as: "data_department",
+            as: "data_divisi",
           },
           {
             model: Users,

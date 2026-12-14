@@ -435,7 +435,7 @@ const ProsessMtc = {
         include: [
           {
             model: TicketDepartment,
-            as: "data_department",
+            as: "data_divisi",
           },
         ],
       });
@@ -503,7 +503,7 @@ const ProsessMtc = {
             nama_pelapor: userAnalisis.nama,
             department_pelapor: userAnalisis.bagian,
           },
-          departments: tiketData.data_department,
+          tujuan: tiketData.data_divisi,
           transaction: t,
         });
       }
@@ -769,7 +769,7 @@ const ProsessMtc = {
         include: [
           {
             model: TicketDepartment,
-            as: "data_department",
+            as: "data_divisi",
           },
         ],
       });

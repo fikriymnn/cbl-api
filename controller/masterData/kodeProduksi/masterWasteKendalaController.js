@@ -5,7 +5,9 @@ const MasterKodeProduksi = require("../../../model/masterData/kodeProduksi/maste
 const MasterTahapan = require("../../../model/masterData/tahapan/masterTahapanModel");
 const MasterWasteKendala = require("../../../model/masterData/kodeProduksi/masterWasteKendalaModel");
 const MasterDepartment = require("../../../model/masterData/hr/masterDeprtmentModel");
+const MasterDivisi = require("../../../model/masterData/hr/masterDivisiModel");
 const db = require("../../../config/database");
+const { parseDivisiIds } = require("../../../helper/targetDivisiFunction");
 const MasterWasteKendalaService = require("./service/masterWasteKendalaService");
 
 const MasterWasteKendalaController = {
@@ -206,6 +208,11 @@ const MasterWasteKendalaController = {
         departmentMap[dept.id] = dept.nama_department;
       });
 
+      const divisiMap = {};
+      (await MasterDivisi.findAll()).forEach((item) => {
+        divisiMap[item.id] = item.nama_divisi;
+      });
+
       const data = await MasterKodeProduksi.findAll({
         where: obj,
         attributes: [
@@ -215,6 +222,7 @@ const MasterWasteKendalaController = {
           "kode",
           "deskripsi",
           "target_department",
+          "target_divisi",
         ],
         include: [
           {
@@ -261,6 +269,10 @@ const MasterWasteKendalaController = {
           nama_proses: item.tahapan?.nama_tahapan || null,
           kategori_kendala: item.kategori_kendala?.kategori || null,
           target_department: targetDepartment,
+          target_divisi: parseDivisiIds(item.target_divisi).map((id) => ({
+            id_divisi: String(id),
+            nama_divisi: divisiMap[id] || null,
+          })),
         };
       });
 
@@ -276,6 +288,10 @@ const MasterWasteKendalaController = {
         // Bonus score jika nama_department tidak null
         item.target_department.forEach((d) => {
           if (d.nama_department) score++;
+        });
+        if (item.target_divisi.length > 0) score++;
+        item.target_divisi.forEach((d) => {
+          if (d.nama_divisi) score++;
         });
         return score;
       };
