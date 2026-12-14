@@ -18,6 +18,9 @@ const { Op, fn, col, literal, Sequelize } = require("sequelize");
 const {
   validasiTipePayroll,
 } = require("../../../helper/payrollMingguanHelper");
+const {
+  validasiTipeKaryawanBulanan,
+} = require("../../../helper/payrollBulananHelper");
 
 const payrollController = {
   getPayroll: async (req, res) => {
@@ -327,15 +330,23 @@ const payrollController = {
   },
 
   getPayrollBulananAll: async (req, res) => {
-    const { startDate, endDate } = req.query;
+    const { startDate, endDate, tipe_karyawan } = req.query;
+
+    // filter tipe opsional (kosong = semua tipe, perilaku lama).
+    // tipe_penggajian tidak perlu dipilih: payroll ini selalu bulanan
+    const errorTipe = validasiTipeKaryawanBulanan(tipe_karyawan, false);
+    if (errorTipe) return res.status(400).json({ msg: errorTipe });
+
+    const filterTipe = { tipe_penggajian: "bulanan" };
+    if (tipe_karyawan) filterTipe.tipe_karyawan = tipe_karyawan;
 
     try {
       // 1. Ambil semua data karyawan + data yang diperlukan dalam satu query
       const dataKaryawan = await BiodataKaryawan.findAll({
         where: {
           id_grade: { [Op.ne]: null },
-          tipe_penggajian: "bulanan",
           is_active: true,
+          ...filterTipe,
         },
         include: [
           {
@@ -372,12 +383,17 @@ const payrollController = {
       let dataResult = {
         periode_dari: startDate,
         periode_sampai: endDate,
+        tipe_penggajian: "bulanan",
+        tipe_karyawan: tipe_karyawan || null,
         total: 0,
         detail: [],
       };
 
-      // //ambil data dari absensi
-      const absenResult = await getAbsensiFunction(startDate, endDate, {});
+      // //ambil data dari absensi (hanya karyawan yang dihitung)
+      const absenResult = await getAbsensiFunction(startDate, endDate, {
+        id_grade: { [Op.ne]: null },
+        ...filterTipe,
+      });
 
       for (let i = 0; i < dataKaryawan.length; i++) {
         const data = dataKaryawan[i];

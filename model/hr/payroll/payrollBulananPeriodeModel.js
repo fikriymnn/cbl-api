@@ -56,6 +56,11 @@ const Payroll = db.define(
       type: DataTypes.DATE,
       allowNull: true,
     },
+    // staff / produksi. NULL = data lama, berlaku untuk semua tipe
+    tipe_karyawan: {
+      type: DataTypes.STRING(20),
+      allowNull: true,
+    },
     tgl_bayar: {
       type: DataTypes.DATE,
       allowNull: true,
