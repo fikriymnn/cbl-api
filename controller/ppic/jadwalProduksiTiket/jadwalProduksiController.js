@@ -22,6 +22,35 @@ const sendServiceError = (res, err) => {
   return res.status(500).json({ msg: err.message });
 };
 
+// kolom yang dibutuhkan untuk cancel tiket
+const ATTR_CANCEL = ["id", "no_jo", "status_tiket"];
+
+// Membatalkan satu tiket di dalam transaksi t. Dipakai cancel satuan dan banyak.
+const cancelTiket = async (tiket, note_cancel, t) => {
+  await TiketJadwalProduksi.update(
+    {
+      status_tiket: "canceled",
+      note_cancel: note_cancel,
+      tgl_cancel: new Date(),
+    },
+    { where: { id: tiket.id }, transaction: t },
+  );
+
+  await TiketJadwalProduksiPerJam.destroy({
+    where: { id_tiket_jadwal_produksi: tiket.id },
+    transaction: t,
+  });
+
+  // tiket yang sudah history punya jadwal di jadwal_produksi. Dihapus per no_jo
+  // karena sebagian besar baris jadwal_produksi tidak menyimpan id tiket.
+  if (tiket.status_tiket == "history") {
+    await JadwalProduksi.destroy({
+      where: { no_jo: tiket.no_jo },
+      transaction: t,
+    });
+  }
+};
+
 const jadwalProduksiController = {
   getTiketJadwalProduksi: async (req, res) => {
     try {
@@ -1211,62 +1240,79 @@ const jadwalProduksiController = {
   cancelJadwalProduksi: async (req, res) => {
     const { id } = req.params;
     const { note_cancel } = req.body;
-    const t = await db.transaction();
     try {
       const data = await TiketJadwalProduksi.findByPk(id, {
-        include: [
-          {
-            model: TiketJadwalProduksiTahapan,
-            as: "tahap",
-            include: [
-              {
-                model: TiketJadwalProduksiPerJam,
-                as: "jadwal_per_jam",
-              },
-            ],
-          },
-          {
-            model: TiketJadwalProduksiPerJam,
-            as: "jadwal_per_jam",
-            separate: true,
-            order: [
-              ["tanggal", "ASC"], // Urutkan berdasarkan tanggal (terlama ke terbaru)
-              ["jam", "ASC"], // Jika tanggal sama, urutkan berdasarkan jam (terlama ke terbaru)
-            ],
-          },
-        ],
+        attributes: ATTR_CANCEL,
       });
-
       if (!data) return res.status(404).json({ msg: "data tidak ditemukana" });
 
-      await TiketJadwalProduksi.update(
-        {
-          status_tiket: "canceled",
-          note_cancel: note_cancel,
-          tgl_cancel: new Date(),
-        },
-        { where: { id: id }, transaction: t },
-      );
-
-      await TiketJadwalProduksiPerJam.destroy({
-        where: { id_tiket_jadwal_produksi: id },
-        transaction: t,
-      });
-
-      if (data.status_tiket == "history") {
-        await JadwalProduksi.destroy({
-          where: { no_jo: data.no_jo },
-          transaction: t,
-        });
+      const t = await db.transaction();
+      try {
+        await cancelTiket(data, note_cancel, t);
+        await t.commit();
+      } catch (err) {
+        await t.rollback();
+        throw err;
       }
-
-      let dataJadwal = [];
-
-      await t.commit();
-      //console.log(data.jadwal_per_jam);
       res.status(200).json({ status_code: 200, message: "cancel success" });
     } catch (err) {
-      await t.rollback();
+      res.status(500).json({ msg: err.message });
+    }
+  },
+
+  // Bulk cancel: cancel banyak tiket sekaligus. Semua atau tidak sama sekali: kalau ada
+  // satu id yang tidak ditemukan atau sudah canceled, tidak ada yang dibatalkan.
+  bulkCancelJadwalProduksi: async (req, res) => {
+    const { ids, note_cancel } = req.body;
+
+    if (!Array.isArray(ids) || !ids.length)
+      return res
+        .status(400)
+        .json({ msg: "ids wajib berupa array dan tidak boleh kosong" });
+    const idList = [...new Set(ids.map(Number))];
+    if (idList.some((v) => !Number.isInteger(v) || v <= 0))
+      return res.status(400).json({ msg: "ids tidak valid", data: ids });
+
+    try {
+      const data = await TiketJadwalProduksi.findAll({
+        where: { id: idList },
+        attributes: ATTR_CANCEL,
+      });
+
+      const tidakDitemukan = idList.filter(
+        (id) => !data.some((d) => d.id === id),
+      );
+      if (tidakDitemukan.length)
+        return res
+          .status(404)
+          .json({ msg: "ada tiket yang tidak ditemukan", data: tidakDitemukan });
+
+      const sudahCancel = data.filter((d) => d.status_tiket === "canceled");
+      if (sudahCancel.length)
+        return res.status(400).json({
+          msg: "ada tiket yang sudah di cancel",
+          data: sudahCancel.map((d) => ({
+            id: d.id,
+            no_jo: d.no_jo,
+            status_tiket: d.status_tiket,
+          })),
+        });
+
+      const t = await db.transaction();
+      try {
+        for (const tiket of data) await cancelTiket(tiket, note_cancel, t);
+        await t.commit();
+      } catch (err) {
+        await t.rollback();
+        throw err;
+      }
+
+      res.status(200).json({
+        status_code: 200,
+        message: "cancel success",
+        jumlah: data.length,
+      });
+    } catch (err) {
       res.status(500).json({ msg: err.message });
     }
   },
