@@ -40,7 +40,8 @@ Bagian ini memakai bahasa bisnis, tanpa istilah teknis. Detail teknis ada di bag
 5. Lama pengerjaan tiap tahapan mengikuti **tipe kapasitas mesinnya** di master mesin:
    - Mesin tipe **druk** → qty druk ÷ kapasitas per jam, ditambah waktu setting.
    - Mesin tipe **pcs** → qty pcs ÷ kapasitas per jam, ditambah waktu setting. Termasuk Sampling, Packing dan Final Inspection.
-   - Tahapan **Plate** dan tahapan yang mesinnya **tidak ada di master mesin** → diberi jatah **2 hari kerja**.
+   - Tahapan **Plate** → **1 jam** di jam kerja mesinnya, mulai **1 hari kerja sebelum** tahapan berikutnya (kalau jam itu bukan jam kerja, mundur ke jam kerja terakhir sebelumnya). Jeda 1 hari kerja ini menggantikan drying time plate. Plate punya 1 slot per jam di mesinnya, jadi ikut dicek bentrok mesin dan masuk ke jadwal produksi resmi saat submit.
+   - Tahapan yang mesinnya **tidak ada di master mesin** → diberi jatah **2 hari kerja**.
 6. **Drying time ditampilkan** di jadwal (jam mulai dan selesai drying), supaya terlihat jelas, tapi **tidak memakai jam mesin** dan tidak masuk ke jadwal produksi resmi.
 
 ### Yang bisa diubah PPIC
@@ -269,11 +270,12 @@ Temuan yang perlu diperhatikan:
 
 ### 4.1 Tahapan dengan `from = "tgl"`
 
-Tahapan `tgl` (Plate, dan tahapan yang mesinnya tidak ada di master mesin) tidak punya slot per jam, hanya rentang tanggal (2 hari kerja). Untuk fase awal:
+Tahapan `tgl` (Plate, dan tahapan yang mesinnya tidak ada di master mesin) tidak punya slot per jam, hanya rentang tanggal (2 hari kerja; Plate: 1 jam, lihat di bawah). Untuk fase awal:
 
 - Digeser per **tanggal**, bukan per jam.
 - Hanya dicek R2, R3, R4, R5. Tidak dicek bentrok mesin.
 - Tidak bisa diubah kapasitasnya (tidak punya kapasitas), tapi drying time-nya bisa diubah.
+- **Plate** pengecualian: bukan tahapan tgl lagi (punya 1 slot per jam, dicek R1/R8 seperti tahapan per jam), selalu unit sendiri, durasi 1 jam, `drying_selesai` = mulai + 1 hari kerja (drying_time diabaikan). `ubah_parameter` untuk Plate ditolak (400); hanya bisa `geser`. Saat dirapatkan mundur, Plate ditaruh 1 hari kerja sebelum mulai tahapan berikutnya.
 
 ### 4.2 Tahapan FG
 

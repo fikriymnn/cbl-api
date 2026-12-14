@@ -1,6 +1,6 @@
 // Jam mesin yang sudah terpakai:
-// - jadwal_produksi (jadwal resmi / sudah submit)  -> bentrok WAJIB (R1)
-// - tiket lain yang sudah calculate tapi belum submit -> peringatan (R8)
+// - jadwal_produksi (jadwal resmi / sudah submit)  -> bentrok WAJIB (R1), sumber "jadwal"
+// - tiket lain yang sudah calculate tapi belum submit -> peringatan (R8), sumber "draft"
 const { Op, QueryTypes } = require("sequelize");
 const db = require("../../../../config/database");
 const MasterMesin = require("../../../../model/masterData/tahapan/masterMesinTahapanModel");
@@ -40,10 +40,15 @@ const lookup = (index, slot, mesin) => {
   return name ? index.byNameAll.get(`${name}|${key}`) || null : null;
 };
 
+// asal baris occupancy, ikut di setiap baris hasil get / getDraft
+const SUMBER_JADWAL = "jadwal"; // jadwal_produksi (sudah submit)
+const SUMBER_DRAFT = "draft"; // tiket_jadwal_produksi_per_jam tiket lain (calculated, belum submit)
+
 /**
  * Buat pengecek occupancy dari baris yang sudah di-load (fungsi murni).
  * rows / draftRows: { id_mesin, mesin, tgl: "YYYY-MM-DD", jam: "HH:mm:ss", no_jo, no_booking, tahapan }
  * excludeTiket: { id, no_jo, no_booking } -> baris milik tiket ini diabaikan
+ * Baris hasil get() bertanda sumber "jadwal", hasil getDraft() bertanda "draft".
  */
 const createOccupancy = ({ rows = [], draftRows = [], excludeTiket = {} }) => {
   const isOwn = (row) =>
@@ -55,8 +60,10 @@ const createOccupancy = ({ rows = [], draftRows = [], excludeTiket = {} }) => {
       row.no_booking &&
       row.no_booking === excludeTiket.no_booking);
 
-  const index = buildIndex(rows.filter((r) => !isOwn(r)));
-  const draftIndex = buildIndex(draftRows.filter((r) => !isOwn(r)));
+  const tandai = (list, sumber) =>
+    list.filter((r) => !isOwn(r)).map((r) => ({ ...r, sumber }));
+  const index = buildIndex(tandai(rows, SUMBER_JADWAL));
+  const draftIndex = buildIndex(tandai(draftRows, SUMBER_DRAFT));
 
   return {
     // { id_mesin, mesin } -> baris jadwal_produksi yang memakai slot ini, atau null
@@ -159,6 +166,8 @@ const loadMesinMeta = async ({ ids = [], names = [], transaction }) => {
 };
 
 module.exports = {
+  SUMBER_JADWAL,
+  SUMBER_DRAFT,
   createOccupancy,
   loadOccupancy,
   createMesinMeta,
