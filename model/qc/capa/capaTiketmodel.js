@@ -77,6 +77,14 @@ const capa = db.define(
       type: DataTypes.STRING,
       allowNull: true,
     },
+    id_divisi: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+    },
+    divisi: {
+      type: DataTypes.STRING,
+      allowNull: true,
+    },
     tanggal_lapor: {
       type: DataTypes.DATE,
       allowNull: true,

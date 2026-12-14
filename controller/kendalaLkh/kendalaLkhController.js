@@ -2,6 +2,7 @@ const { Op, Sequelize } = require("sequelize");
 const KendalaLkh = require("../../model/kendalaLkh/kendalaLkhModel");
 const KendalaLkhDepartment = require("../../model/kendalaLkh/kendalaLkhDepartmentModel");
 const KendalaLkhTiket = require("../../model/kendalaLkh/kendalaLkhTiketModel");
+const { salinTujuan } = require("../../helper/targetDivisiFunction");
 const { createNcrFrekuensi } = require("../qc/ncr/service/ncrTicketService");
 const Users = require("../../model/userModel");
 const db = require("../../config/database");
@@ -33,7 +34,7 @@ const KendalaLkhController = {
         include: [
           {
             model: KendalaLkhDepartment,
-            as: "data_department",
+            as: "data_divisi",
           },
           {
             model: Users,
@@ -139,7 +140,7 @@ const KendalaLkhController = {
       maksimal_kedatangan_tiket,
       maksimal_periode_kedatangan_tiket,
       maksimal_waktu_pengerjaan,
-      data_department,
+      data_divisi, // [{ id_divisi, divisi }]
     } = req.body;
 
     const t = await db.transaction();
@@ -212,12 +213,11 @@ const KendalaLkhController = {
         { transaction: t }
       );
 
-      for (let index = 0; index < data_department.length; index++) {
-        const department = await KendalaLkhDepartment.create(
+      for (const item of data_divisi) {
+        await KendalaLkhDepartment.create(
           {
             id_kendala_lkh: resKendalaLkh.id,
-            id_department: data_department[index].id_department,
-            department: data_department[index].department,
+            ...salinTujuan(item),
           },
           { transaction: t }
         );
@@ -246,13 +246,14 @@ const KendalaLkhController = {
         include: [
           {
             model: KendalaLkhDepartment,
-            as: "data_department",
+            as: "data_divisi",
           },
         ],
       });
 
       await KendalaLkh.update(obj, { where: { id: _id }, transaction: t });
-      for (let i = 0; i < kendalaLkh.data_department.length; i++) {
+      // satu tiket per divisi tujuan (tiket lama: per department)
+      for (let i = 0; i < kendalaLkh.data_divisi.length; i++) {
         await KendalaLkhTiket.create(
           {
             id_jo: kendalaLkh.id_jo,
@@ -269,8 +270,7 @@ const KendalaLkhController = {
             nama_kendala: kendalaLkh.nama_kendala,
             kode_lkh: kendalaLkh.kode_lkh,
             note_qc: note_qc,
-            id_department: kendalaLkh.data_department[i].id_department,
-            department: kendalaLkh.data_department[i].department,
+            ...salinTujuan(kendalaLkh.data_divisi[i]),
             maksimal_waktu_pengerjaan: kendalaLkh.maksimal_waktu_pengerjaan,
             start: new Date(),
           },

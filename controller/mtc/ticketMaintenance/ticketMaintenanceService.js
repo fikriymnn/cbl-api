@@ -2,6 +2,7 @@ const db = require("../../../config/database");
 const { Op, Sequelize, where } = require("sequelize");
 const Ticket = require("../../../model/maintenaceTicketModel");
 const TicketDepartment = require("../../../model/maintenanceTicketDepartmentModel");
+const { salinTujuan } = require("../../../helper/targetDivisiFunction");
 
 const TicketMtcOs2Service = {
   creteTicketMtcOs2Service: async (
@@ -28,7 +29,7 @@ const TicketMtcOs2Service = {
     maksimal_kedatangan_tiket,
     maksimal_periode_kedatangan_tiket,
     maksimal_waktu_pengerjaan,
-    data_department,
+    data_divisi, // [{ id_divisi, divisi }]
     transaction = null
   ) => {
     const t = transaction || (await db.transaction());
@@ -106,13 +107,12 @@ const TicketMtcOs2Service = {
         { transaction: t }
       );
 
-      if (data_department) {
-        for (let index = 0; index < data_department.length; index++) {
-          const department = await TicketDepartment.create(
+      if (data_divisi) {
+        for (const item of data_divisi) {
+          await TicketDepartment.create(
             {
               id_ticket: dataTicket.id,
-              id_department: data_department[index].id_department,
-              department: data_department[index].department,
+              ...salinTujuan(item),
             },
             { transaction: t }
           );

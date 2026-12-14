@@ -2,6 +2,10 @@ const CapaTicket = require("../../../model/qc/capa/capaTiketmodel");
 const capaKetidaksesuain = require("../../../model/qc/capa/capaKetidakSesuaianModel");
 const Users = require("../../../model/userModel");
 const { Op } = require("sequelize");
+const {
+  parseIdList,
+  batasiKeDivisiBawahan,
+} = require("../../../helper/targetDivisiFunction");
 
 const userAttributes = { exclude: ["password"] };
 
@@ -35,11 +39,27 @@ const capaTicketController = {
         statusNotEqual,
         bagian_tiket,
         tanggal,
-        department,
+        divisi,
+        id_divisi, // boleh lebih dari satu: ?id_divisi=11,24
+        department, // CAPA lama / dari NCR inspeksi QC
         id_department,
+        divisi_bawahan, // "true": hanya CAPA untuk divisi bawahan user login
         page,
         limit,
       } = req.query;
+      let idDivisi = parseIdList(id_divisi);
+      if (idDivisi && !idDivisi.length)
+        return res.status(400).json({ msg: "id_divisi tidak valid" });
+      if (divisi_bawahan === "true") {
+        idDivisi = await batasiKeDivisiBawahan(
+          req.user.id,
+          idDivisi ?? [],
+          id_divisi,
+        );
+        // user tanpa divisi bawahan tidak boleh melihat CAPA siapa pun
+        if (!idDivisi.length)
+          return res.status(200).json({ data: [], total_page: 0 });
+      }
       const id = req.params.id;
       const offset = (parseInt(page) - 1) * parseInt(limit);
       let obj = {};
@@ -51,6 +71,8 @@ const capaTicketController = {
             new Date(tanggal).setHours(23, 59, 59, 999),
           ],
         };
+      if (idDivisi) obj.id_divisi = { [Op.in]: idDivisi };
+      if (divisi) obj.divisi = divisi;
       if (department) obj.department = department;
       if (id_department) obj.id_department = parseInt(id_department);
       if (bagian_tiket) obj.bagian_tiket = bagian_tiket;

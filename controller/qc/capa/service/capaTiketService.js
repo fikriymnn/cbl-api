@@ -3,15 +3,17 @@ const NcrDepartment = require("../../../../model/qc/ncr/ncrDepartmentModel");
 const NcrKetidaksesuain = require("../../../../model/qc/ncr/ncrKetidaksesuaianModel");
 const CapaTicket = require("../../../../model/qc/capa/capaTiketmodel");
 const capaKetidaksesuain = require("../../../../model/qc/capa/capaKetidakSesuaianModel");
+const { salinTujuan } = require("../../../../helper/targetDivisiFunction");
 
 const CapaTiketService = {
-  // Membuat satu tiket CAPA untuk tiap department pada NCR.
+  // Membuat satu tiket CAPA untuk tiap divisi tujuan pada NCR
+  // (NCR lama / inspeksi QC: tiap department).
   createCapaFromNcr: async (idNcr, transaction) => {
     const ncrTiket = await NcrTicket.findByPk(idNcr, {
       include: [
         {
           model: NcrDepartment,
-          as: "data_department",
+          as: "data_divisi",
           include: [
             {
               model: NcrKetidaksesuain,
@@ -23,15 +25,14 @@ const CapaTiketService = {
       transaction,
     });
 
-    for (const department of ncrTiket.data_department) {
+    for (const tujuan of ncrTiket.data_divisi) {
       const capaTiket = await CapaTicket.create(
         {
           id_ncr: ncrTiket.id,
           id_pelapor: ncrTiket.id_pelapor,
           nama_pelapor: ncrTiket.nama_pelapor,
           department_pelapor: ncrTiket.department_pelapor,
-          id_department: department.id_department,
-          department: department.department,
+          ...salinTujuan(tujuan),
           tanggal_lapor: ncrTiket.tanggal,
           tanggal: new Date(),
           kategori_laporan: ncrTiket.kategori_laporan,
@@ -46,7 +47,7 @@ const CapaTiketService = {
         { transaction }
       );
 
-      for (const poin of department.data_ketidaksesuaian) {
+      for (const poin of tujuan.data_ketidaksesuaian) {
         await capaKetidaksesuain.create(
           {
             id_capa: capaTiket.id,

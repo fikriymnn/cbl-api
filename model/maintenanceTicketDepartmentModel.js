@@ -23,6 +23,14 @@ const TicketMaintenanceDepartment = db.define(
       type: DataTypes.STRING,
       allowNull: true,
     },
+    id_divisi: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+    },
+    divisi: {
+      type: DataTypes.STRING,
+      allowNull: true,
+    },
   },
   {
     freezeTableName: true,
@@ -31,7 +39,7 @@ const TicketMaintenanceDepartment = db.define(
 
 TicketMaintenance.hasMany(TicketMaintenanceDepartment, {
   foreignKey: "id_ticket",
-  as: "data_department",
+  as: "data_divisi",
 });
 
 TicketMaintenanceDepartment.belongsTo(TicketMaintenance, {

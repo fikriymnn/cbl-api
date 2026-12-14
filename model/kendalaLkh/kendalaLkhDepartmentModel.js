@@ -23,6 +23,14 @@ const KendalaLkhDepartment = db.define(
       type: DataTypes.STRING,
       allowNull: true,
     },
+    id_divisi: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+    },
+    divisi: {
+      type: DataTypes.STRING,
+      allowNull: true,
+    },
   },
   {
     freezeTableName: true,
@@ -31,7 +39,7 @@ const KendalaLkhDepartment = db.define(
 
 kendalaLkh.hasMany(KendalaLkhDepartment, {
   foreignKey: "id_kendala_lkh",
-  as: "data_department",
+  as: "data_divisi",
 });
 
 KendalaLkhDepartment.belongsTo(kendalaLkh, {

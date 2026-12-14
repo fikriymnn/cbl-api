@@ -23,6 +23,14 @@ const NcrDepartment = db.define(
       type: DataTypes.STRING,
       allowNull: true,
     },
+    id_divisi: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+    },
+    divisi: {
+      type: DataTypes.STRING,
+      allowNull: true,
+    },
   },
   {
     freezeTableName: true,
@@ -31,7 +39,7 @@ const NcrDepartment = db.define(
 
 NcrTiket.hasMany(NcrDepartment, {
   foreignKey: "id_ncr_tiket",
-  as: "data_department",
+  as: "data_divisi",
 });
 
 NcrDepartment.belongsTo(NcrTiket, {

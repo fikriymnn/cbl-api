@@ -108,6 +108,14 @@ const KendalaLkhTiket = db.define(
       type: DataTypes.STRING,
       allowNull: true,
     },
+    id_divisi: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+    },
+    divisi: {
+      type: DataTypes.STRING,
+      allowNull: true,
+    },
     maksimal_waktu_pengerjaan: {
       type: DataTypes.DOUBLE,
       allowNull: true,
