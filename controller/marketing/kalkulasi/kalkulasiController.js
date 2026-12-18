@@ -1073,106 +1073,21 @@ const KalkulasiController = {
   //update belum
   updateKalkulasi: async (req, res) => {
     const _id = req.params.id;
-    const {
-      id_customer,
-      id_marketing,
-      id_produk,
-      id_area_pengiriman,
-      qty_kalkulasi,
-      presentase_insheet,
-      spesifikasi,
-      ukuran_jadi_panjang,
-      ukuran_jadi_lebar,
-      ukuran_jadi_tinggi,
-      ukuran_jadi_terb_panjang,
-      ukuran_jadi_terb_lebar,
-      ukuran_cetak_panjang_1,
-      ukuran_cetak_lebar_1,
-      ukuran_cetak_bagian_1,
-      ukuran_cetak_isi_1,
-      ukuran_cetak_bbs_1,
-      ukuran_cetak_panjang_2,
-      ukuran_cetak_lebar_2,
-      ukuran_cetak_bagian_2,
-      ukuran_cetak_isi_2,
-      ukuran_cetak_bbs_2,
-      warna_depan,
-      warna_belakang,
-      jumlah_warna,
-      jenis_kertas,
-      id_kertas,
-      percentage,
-      total_kertas,
-      total_harga_kertas,
-      id_mesin_potong,
-      print_insheet,
-      id_jenis_mesin_cetak,
-      plate_cetak,
-      harga_plate,
-      jumlah_harga_cetak,
-      id_coating_depan,
-      jumlah_harga_coating_depan,
-      id_coating_belakang,
-      jumlah_harga_coating_belakang,
-      total_harga_coating,
-      id_mesin_coating_depan,
-      id_mesin_coating_belakang,
-      pons_insheet,
-      id_jenis_pons,
-      id_mesin_pons,
-      harga_pisau,
-      ongkos_pons,
-      ongkos_pons_qty,
-      harga_satuan_ongkos_pons,
-      total_harga_ongkos_pons,
-      lipat,
-      id_mesin_lipat,
-      qty_lipat,
-      harga_lipat,
-      potong_jadi,
-      qty_potong,
-      harga_potong_jadi,
-      finishing_insheet,
-      id_lem,
-      jumlah_harga_lem,
-      id_mesin_finishing,
-      foil,
-      harga_foil_manual,
-      spot_foil,
-      harga_spot_foil_manual,
-      harga_polimer_manual,
-      panjang_packaging,
-      lebar_packaging,
-      no_packaging,
-      jumlah_kirim,
-      harga_packaging,
-      harga_pengiriman,
-      jenis_packing,
-      id_packing,
-      qty_packing,
-      harga_packing,
-      harga_produksi,
-      profit,
-      profit_harga,
-      jumlah_harga_jual,
-      ppn,
-      harga_ppn,
-      diskon,
-      harga_diskon,
-      total_harga,
-      harga_satuan,
-      total_harga_satuan_customer,
-      keterangan_kerja,
-      keterangan_harga,
-      lain_lain,
-      label,
-      qty_list,
-    } = req.body;
-    const t = await db.transaction();
+    const body = req.body || {};
+    const { id_customer, id_marketing, id_produk, id_area_pengiriman, id_kertas } =
+      body;
+    const { lain_lain, qty_list } = body;
 
+    // field dianggap "dikirim" kalau key-nya ada di body, walaupun nilainya
+    // null / "" / 0 -> supaya field yang dikosongkan saat edit ikut ter-update
+    const has = (key) => Object.prototype.hasOwnProperty.call(body, key);
+    const orNull = (v) => (v === "" || v === undefined ? null : v);
+
+    let t = null;
     try {
       let obj = {};
 
+      // === Relasi wajib (tidak boleh dikosongkan) ===
       if (id_customer) {
         //check data customer
         const checkData = await MasterCustomer.findByPk(id_customer);
@@ -1233,36 +1148,6 @@ const KalkulasiController = {
         obj.harga_area_pengiriman = checkData.harga;
       }
 
-      if (qty_kalkulasi) obj.qty_kalkulasi = qty_kalkulasi;
-      if (presentase_insheet) obj.presentase_insheet = presentase_insheet;
-      if (spesifikasi) obj.spesifikasi = spesifikasi;
-      if (ukuran_jadi_panjang) obj.ukuran_jadi_panjang = ukuran_jadi_panjang;
-      if (ukuran_jadi_lebar) obj.ukuran_jadi_lebar = ukuran_jadi_lebar;
-      if (ukuran_jadi_tinggi) obj.ukuran_jadi_tinggi = ukuran_jadi_tinggi;
-      if (ukuran_jadi_terb_panjang)
-        obj.ukuran_jadi_terb_panjang = ukuran_jadi_terb_panjang;
-      if (ukuran_jadi_terb_lebar)
-        obj.ukuran_jadi_terb_lebar = ukuran_jadi_terb_lebar;
-      if (ukuran_cetak_panjang_1)
-        obj.ukuran_cetak_panjang_1 = ukuran_cetak_panjang_1;
-      if (ukuran_cetak_lebar_1) obj.ukuran_cetak_lebar_1 = ukuran_cetak_lebar_1;
-      if (ukuran_cetak_bagian_1)
-        obj.ukuran_cetak_bagian_1 = ukuran_cetak_bagian_1;
-      if (ukuran_cetak_isi_1) obj.ukuran_cetak_isi_1 = ukuran_cetak_isi_1;
-      if (ukuran_cetak_bbs_1) obj.ukuran_cetak_bbs_1 = ukuran_cetak_bbs_1;
-      if (ukuran_cetak_panjang_2)
-        obj.ukuran_cetak_panjang_2 = ukuran_cetak_panjang_2;
-      if (ukuran_cetak_lebar_2) obj.ukuran_cetak_lebar_2 = ukuran_cetak_lebar_2;
-      if (ukuran_cetak_bagian_2)
-        obj.ukuran_cetak_bagian_2 = ukuran_cetak_bagian_2;
-      if (ukuran_cetak_isi_2) obj.ukuran_cetak_isi_2 = ukuran_cetak_isi_2;
-      if (ukuran_cetak_bbs_2) obj.ukuran_cetak_bbs_2 = ukuran_cetak_bbs_2;
-      if (warna_depan) obj.warna_depan = parseFloat(warna_depan || "0");
-      if (warna_belakang)
-        obj.warna_belakang = parseFloat(warna_belakang || "0");
-      if (jumlah_warna) obj.jumlah_warna = parseFloat(jumlah_warna || "0");
-      if (jenis_kertas) obj.jenis_kertas = jenis_kertas;
-
       if (id_kertas) {
         //check data
         const checkData = await MasterBarang.findByPk(id_kertas);
@@ -1281,241 +1166,144 @@ const KalkulasiController = {
         obj.persentase_kertas = checkData.persentase;
       }
 
-      if (percentage)
-        obj.persentase_apki_kertas = parseFloat(percentage || "0");
-      if (total_kertas)
-        obj.total_kertas = parseStringSparator(total_kertas || "0");
-      if (total_harga_kertas)
-        obj.total_harga_kertas = parseStringSparator(total_harga_kertas || "0");
-
-      if (id_mesin_potong) {
-        //check data
-        const checkData = await MasterMesinTahapan.findByPk(id_mesin_potong);
+      // === Relasi opsional: kosong / null -> id & nama ikut di-null-kan ===
+      // [field id, field nama, model, kolom nama di master, label error]
+      const relasiOpsional = [
+        ["id_mesin_potong", "nama_mesin_potong", MasterMesinTahapan, "nama_mesin", "mesin potong"],
+        ["id_jenis_mesin_cetak", "jenis_mesin_cetak", MasterBarang, "nama_barang", "mesin cetak"],
+        ["id_coating_depan", "nama_coating_depan", MasterBarang, "nama_barang", "coating depan"],
+        ["id_coating_belakang", "nama_coating_belakang", MasterBarang, "nama_barang", "coating belakang"],
+        ["id_mesin_coating_depan", "nama_mesin_coating_depan", MasterMesinTahapan, "nama_mesin", "mesin coating depan"],
+        ["id_mesin_coating_belakang", "nama_mesin_coating_belakang", MasterMesinTahapan, "nama_mesin", "mesin coating belakang"],
+        ["id_jenis_pons", "nama_jenis_pons", MasterBarang, "nama_barang", "jenis pons"],
+        ["id_mesin_pons", "nama_mesin_pons", MasterMesinTahapan, "nama_mesin", "mesin pons"],
+        ["id_mesin_lipat", "nama_mesin_lipat", MasterMesinTahapan, "nama_mesin", "mesin lipat"],
+        ["id_lem", "nama_lem", MasterBarang, "nama_barang", "Lem"],
+        ["id_mesin_finishing", "nama_mesin_finishing", MasterMesinTahapan, "nama_mesin", "mesin finishing"],
+        ["id_packing", "nama_packing", MasterBarang, "nama_barang", "Packing"],
+      ];
+      for (const [idKey, namaKey, Model, namaField, label] of relasiOpsional) {
+        if (!has(idKey)) continue;
+        const idVal = body[idKey];
+        if (!idVal) {
+          obj[idKey] = null;
+          obj[namaKey] = null;
+          continue;
+        }
+        const checkData = await Model.findByPk(idVal);
         if (!checkData)
           return res.status(404).json({
             succes: false,
             status_code: 404,
-            msg: "mesin potong tidak ditemukan",
+            msg: `${label} tidak ditemukan`,
           });
-        obj.id_mesin_potong = id_mesin_potong;
-        obj.nama_mesin_potong = checkData?.nama_mesin;
+        obj[idKey] = idVal;
+        obj[namaKey] = checkData[namaField];
       }
 
-      if (print_insheet) obj.print_insheet = parseInt(print_insheet || "0");
-      if (id_jenis_mesin_cetak) {
-        //check data
-        const checkData = await MasterBarang.findByPk(id_jenis_mesin_cetak);
-        if (!checkData)
-          return res.status(404).json({
-            succes: false,
-            status_code: 404,
-            msg: "mesin cetak tidak ditemukan",
-          });
-        obj.id_jenis_mesin_cetak = id_jenis_mesin_cetak;
-        obj.jenis_mesin_cetak = checkData.nama_barang;
+      // === Field biasa: disimpan apa adanya ("" -> null) ===
+      const fieldRaw = [
+        "qty_kalkulasi",
+        "presentase_insheet",
+        "spesifikasi",
+        "ukuran_jadi_panjang",
+        "ukuran_jadi_lebar",
+        "ukuran_jadi_tinggi",
+        "ukuran_jadi_terb_panjang",
+        "ukuran_jadi_terb_lebar",
+        "ukuran_cetak_panjang_1",
+        "ukuran_cetak_lebar_1",
+        "ukuran_cetak_bagian_1",
+        "ukuran_cetak_isi_1",
+        "ukuran_cetak_bbs_1",
+        "ukuran_cetak_panjang_2",
+        "ukuran_cetak_lebar_2",
+        "ukuran_cetak_bagian_2",
+        "ukuran_cetak_isi_2",
+        "ukuran_cetak_bbs_2",
+        "jenis_kertas",
+        "plate_cetak",
+        "harga_plate",
+        "ongkos_pons",
+        "lipat",
+        "qty_lipat",
+        "potong_jadi",
+        "foil",
+        "spot_foil",
+        "panjang_packaging",
+        "lebar_packaging",
+        "no_packaging",
+        "jumlah_kirim",
+        "harga_packaging",
+        "harga_pengiriman",
+        "jenis_packing",
+        "qty_packing",
+        "harga_packing",
+        "harga_produksi",
+        "profit",
+        "profit_harga",
+        "ppn",
+        "diskon",
+        "harga_diskon",
+        "total_harga",
+        "harga_satuan",
+        "total_harga_satuan_customer",
+        "keterangan_kerja",
+        "keterangan_harga",
+        "label",
+      ];
+      for (const key of fieldRaw) {
+        if (has(key)) obj[key] = orNull(body[key]);
       }
 
-      if (plate_cetak) obj.plate_cetak = plate_cetak;
-      if (harga_plate) obj.harga_plate = harga_plate;
-      if (jumlah_harga_cetak)
-        obj.jumlah_harga_cetak = parseFloat(jumlah_harga_cetak || "0");
-
-      if (id_coating_depan) {
-        //check data
-        const checkData = await MasterBarang.findByPk(id_coating_depan);
-        if (!checkData)
-          return res.status(404).json({
-            succes: false,
-            status_code: 404,
-            msg: "coating depan tidak ditemukan",
-          });
-        obj.id_coating_depan = id_coating_depan;
-        obj.nama_coating_depan = checkData.nama_barang;
+      // === Field angka desimal (kosong -> 0, sama seperti create) ===
+      const fieldFloat = [
+        "warna_depan",
+        "warna_belakang",
+        "jumlah_warna",
+        "jumlah_harga_cetak",
+        "jumlah_harga_coating_depan",
+        "jumlah_harga_coating_belakang",
+        "total_harga_coating",
+        "harga_pisau",
+        "ongkos_pons_qty",
+        "harga_foil_manual",
+        "harga_spot_foil_manual",
+        "harga_polimer_manual",
+        "jumlah_harga_jual",
+      ];
+      for (const key of fieldFloat) {
+        if (has(key)) obj[key] = parseFloat(body[key] || "0");
       }
-      if (jumlah_harga_coating_depan)
-        obj.jumlah_harga_coating_depan = parseFloat(
-          jumlah_harga_coating_depan || "0",
-        );
+      if (has("percentage"))
+        obj.persentase_apki_kertas = parseFloat(body.percentage || "0");
+      // disengaja: harga_ppn diisi dari nilai ppn (sesuai desain), bukan bug
+      if (has("harga_ppn")) obj.harga_ppn = parseFloat(body.ppn || "0");
 
-      if (id_coating_belakang) {
-        //check data
-        const checkData = await MasterBarang.findByPk(id_coating_belakang);
-        if (!checkData)
-          return res.status(404).json({
-            succes: false,
-            status_code: 404,
-            msg: "coating belakang tidak ditemukan",
-          });
-        obj.id_coating_belakang = id_coating_belakang;
-        obj.nama_coating_belakang = checkData.nama_barang;
-      }
-      if (jumlah_harga_coating_belakang)
-        obj.jumlah_harga_coating_belakang = parseFloat(
-          jumlah_harga_coating_belakang || "0",
-        );
-      if (total_harga_coating)
-        obj.total_harga_coating = parseFloat(total_harga_coating || "0");
-      if (id_mesin_coating_depan) {
-        //check data
-        const checkData = await MasterMesinTahapan.findByPk(
-          id_mesin_coating_depan,
-        );
-        if (!checkData)
-          return res.status(404).json({
-            succes: false,
-            status_code: 404,
-            msg: "mesin coating depan tidak ditemukan",
-          });
-        obj.id_mesin_coating_depan = id_mesin_coating_depan;
-        obj.nama_mesin_coating_depan = checkData.nama_mesin;
+      // === Field angka bulat (kosong -> 0) ===
+      const fieldInt = [
+        "print_insheet",
+        "pons_insheet",
+        "qty_potong",
+        "finishing_insheet",
+      ];
+      for (const key of fieldInt) {
+        if (has(key)) obj[key] = parseInt(body[key] || "0");
       }
 
-      if (id_mesin_coating_belakang) {
-        //check data
-        const checkData = await MasterMesinTahapan.findByPk(
-          id_mesin_coating_belakang,
-        );
-        if (!checkData)
-          return res.status(404).json({
-            succes: false,
-            status_code: 404,
-            msg: "mesin coating belakang tidak ditemukan",
-          });
-        obj.id_mesin_coating_belakang = id_mesin_coating_belakang;
-        obj.nama_mesin_coating_belakang = checkData.nama_mesin;
+      // === Field angka dengan pemisah ribuan (kosong -> 0) ===
+      const fieldSparator = [
+        "total_kertas",
+        "total_harga_kertas",
+        "harga_satuan_ongkos_pons",
+        "total_harga_ongkos_pons",
+        "harga_lipat",
+        "harga_potong_jadi",
+        "jumlah_harga_lem",
+      ];
+      for (const key of fieldSparator) {
+        if (has(key)) obj[key] = parseStringSparator(body[key] || "0");
       }
-      if (pons_insheet) obj.pons_insheet = parseInt(pons_insheet || "0");
-      if (id_jenis_pons) {
-        //check data
-        const checkData = await MasterBarang.findByPk(id_jenis_pons);
-        if (!checkData)
-          return res.status(404).json({
-            succes: false,
-            status_code: 404,
-            msg: "jenis pons tidak ditemukan",
-          });
-        obj.id_jenis_pons = id_jenis_pons;
-        obj.nama_jenis_pons = checkData.nama_barang;
-      }
-      if (id_mesin_pons) {
-        //check data
-        const checkData = await MasterMesinTahapan.findByPk(id_mesin_pons);
-        if (!checkData)
-          return res.status(404).json({
-            succes: false,
-            status_code: 404,
-            msg: "mesin pons tidak ditemukan",
-          });
-        obj.id_mesin_pons = id_mesin_pons;
-        obj.nama_mesin_pons = checkData?.nama_mesin;
-      }
-      if (harga_pisau) obj.harga_pisau = parseFloat(harga_pisau || "0");
-      if (ongkos_pons) obj.ongkos_pons = ongkos_pons;
-      if (ongkos_pons_qty)
-        obj.ongkos_pons_qty = parseFloat(ongkos_pons_qty || "0");
-      if (harga_satuan_ongkos_pons)
-        obj.harga_satuan_ongkos_pons = parseStringSparator(
-          harga_satuan_ongkos_pons || "0",
-        );
-      if (total_harga_ongkos_pons)
-        obj.total_harga_ongkos_pons = parseStringSparator(
-          total_harga_ongkos_pons || "0",
-        );
-      if (lipat) obj.lipat = lipat;
-
-      if (id_mesin_lipat) {
-        //check data
-        const checkData = await MasterMesinTahapan.findByPk(id_mesin_lipat);
-        if (!checkData)
-          return res.status(404).json({
-            succes: false,
-            status_code: 404,
-            msg: "mesin lipat tidak ditemukan",
-          });
-        obj.id_mesin_lipat = id_mesin_lipat;
-        obj.nama_mesin_lipat = checkData.nama_mesin;
-      }
-      if (qty_lipat) obj.qty_lipat = qty_lipat;
-      if (harga_lipat)
-        obj.harga_lipat = parseStringSparator(harga_lipat || "0");
-      if (potong_jadi) obj.potong_jadi = potong_jadi;
-      if (qty_potong) obj.qty_potong = parseInt(qty_potong || "0");
-      if (harga_potong_jadi)
-        obj.harga_potong_jadi = parseStringSparator(harga_potong_jadi || "0");
-      if (finishing_insheet)
-        obj.finishing_insheet = parseInt(finishing_insheet || "0");
-
-      if (id_lem) {
-        //check data
-        const checkData = await MasterBarang.findByPk(id_lem);
-        if (!checkData)
-          return res.status(404).json({
-            succes: false,
-            status_code: 404,
-            msg: "Lem tidak ditemukan",
-          });
-        obj.id_lem = id_lem;
-        obj.nama_lem = checkData.nama_barang;
-      }
-      if (jumlah_harga_lem)
-        obj.jumlah_harga_lem = parseStringSparator(jumlah_harga_lem || "0");
-      if (id_mesin_finishing) {
-        //check data
-        const checkData = await MasterMesinTahapan.findByPk(id_mesin_finishing);
-        if (!checkData)
-          return res.status(404).json({
-            succes: false,
-            status_code: 404,
-            msg: "mesin finishing tidak ditemukan",
-          });
-        obj.id_mesin_finishing = id_mesin_finishing;
-        obj.nama_mesin_finishing = checkData.nama_mesin;
-      }
-      if (foil) obj.foil = foil;
-      if (harga_foil_manual)
-        obj.harga_foil_manual = parseFloat(harga_foil_manual || "0");
-      if (spot_foil) obj.spot_foil = spot_foil;
-      if (harga_spot_foil_manual)
-        obj.harga_spot_foil_manual = parseFloat(harga_spot_foil_manual || "0");
-      if (harga_polimer_manual)
-        obj.harga_polimer_manual = parseFloat(harga_polimer_manual || "0");
-      if (panjang_packaging) obj.panjang_packaging = panjang_packaging;
-      if (lebar_packaging) obj.lebar_packaging = lebar_packaging;
-      if (no_packaging) obj.no_packaging = no_packaging;
-      if (jumlah_kirim) obj.jumlah_kirim = jumlah_kirim;
-      if (harga_packaging) obj.harga_packaging = harga_packaging;
-      if (harga_pengiriman) obj.harga_pengiriman = harga_pengiriman;
-      if (jenis_packing) obj.jenis_packing = jenis_packing;
-      if (id_packing) {
-        //check data
-        const checkData = await MasterBarang.findByPk(id_packing);
-        if (!checkData)
-          return res.status(404).json({
-            succes: false,
-            status_code: 404,
-            msg: "Packing tidak ditemukan",
-          });
-        obj.id_packing = id_packing;
-        obj.nama_packing = checkData?.nama_barang;
-      }
-      if (qty_packing) obj.qty_packing = qty_packing;
-      if (harga_packing) obj.harga_packing = harga_packing;
-      if (harga_produksi) obj.harga_produksi = harga_produksi;
-      if (profit) obj.profit = profit;
-      if (profit_harga) obj.profit_harga = profit_harga;
-      if (jumlah_harga_jual)
-        obj.jumlah_harga_jual = parseFloat(jumlah_harga_jual || "0");
-      if (ppn) obj.ppn = ppn;
-      if (harga_ppn) obj.harga_ppn = parseFloat(ppn || "0");
-      if (diskon) obj.diskon = diskon;
-      if (harga_diskon) obj.harga_diskon = harga_diskon;
-      if (total_harga) obj.total_harga = total_harga;
-      if (harga_satuan) obj.harga_satuan = harga_satuan;
-      if (total_harga_satuan_customer)
-        obj.total_harga_satuan_customer = total_harga_satuan_customer;
-      if (keterangan_kerja) obj.keterangan_kerja = keterangan_kerja;
-      if (keterangan_harga) obj.keterangan_harga = keterangan_harga;
-      if (label) obj.label = label;
 
       const checkData = await Kalkulasi.findByPk(_id);
       if (!checkData)
@@ -1524,6 +1312,8 @@ const KalkulasiController = {
           status_code: 404,
           msg: "Data tidak ditemukan",
         });
+
+      t = await db.transaction();
       await Kalkulasi.update(obj, {
         where: { id: _id },
         transaction: t,
@@ -1598,7 +1388,7 @@ const KalkulasiController = {
           .status(200)
           .json({ succes: true, status_code: 200, msg: "Update Successful" }));
     } catch (error) {
-      await t.rollback();
+      if (t) await t.rollback();
       res
         .status(400)
         .json({ succes: false, status_code: 400, msg: error.message });
