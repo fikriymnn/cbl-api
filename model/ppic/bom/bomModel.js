@@ -43,6 +43,25 @@ const Bom = db.define(
         key: "id",
       },
     },
+    // BOM dari template: template + versi yang dipakai dan qty pcs-nya
+    id_bom_template: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+    },
+    versi_template: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+    },
+    // manual | jo (dibuat otomatis saat JO dibuat / di-update)
+    sumber: {
+      type: DataTypes.STRING(20),
+      allowNull: true,
+      defaultValue: "manual",
+    },
+    qty_pcs: {
+      type: DataTypes.FLOAT,
+      allowNull: true,
+    },
     id_create_bom: {
       type: DataTypes.INTEGER,
       allowNull: true,

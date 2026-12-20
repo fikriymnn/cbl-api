@@ -14,8 +14,23 @@ const Users = require("../../../model/userModel");
 const db = require("../../../config/database");
 const soModel = require("../../../model/marketing/so/soModel");
 const JobOrder = require("../../../model/ppic/jobOrder/jobOrderModel");
+const { hitungDenganTemplateBerlaku } = require("./service/bomOtomatisService");
 
 const BomController = {
+  // Preview hasil hitung BOM dari template approved mounting (tanpa menyimpan).
+  // Dipakai frontend sebelum create / update JO.
+  previewBom: async (req, res) => {
+    const { id_io_mounting, qty } = req.body;
+    if (!id_io_mounting)
+      return res.status(400).json({ msg: "id_io_mounting wajib diisi" });
+    try {
+      const data = await hitungDenganTemplateBerlaku({ id_io_mounting, qty });
+      return res.status(200).json({ data });
+    } catch (error) {
+      return res.status(error.status || 500).json({ msg: error.message });
+    }
+  },
+
   getBomModel: async (req, res) => {
     const _id = req.params.id;
     const {
@@ -43,7 +58,7 @@ const BomController = {
         ],
       };
     }
-    if (status_proses) obj.status_tiket = status_tiket;
+    if (status_proses) obj.status_proses = status_proses;
     if (status) obj.status = status;
     if (is_active) obj.is_active = is_active == "true" ? true : false;
     if (is_bom_ppic_done)

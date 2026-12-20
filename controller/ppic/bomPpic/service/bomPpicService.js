@@ -365,11 +365,18 @@ const BomPpicService = {
       const paddedNumberBomPpic = String(nextNumberBom).padStart(4, "0");
       const newBomPpicNumber = `BP-${paddedNumberBomPpic}/${currentMonth}/${shortYear}`;
 
-      // cek apakah sudah punya JO
+      // cek apakah sudah punya JO.
+      // Jika dibuat dari BOM yang sudah terikat JO, JO diambil dari BOM itu
+      // (satu IO bisa punya banyak JO, findOne per IO bisa salah JO).
       let idJo = null;
       let noJo = null;
       let checkJo = null;
-      if (id_so) {
+      const bomSumber = id_bom
+        ? await BomModel.findByPk(id_bom, { transaction: t })
+        : null;
+      if (bomSumber?.id_jo) {
+        checkJo = await JobOrder.findByPk(bomSumber.id_jo, { transaction: t });
+      } else if (id_so) {
         checkJo = await JobOrder.findOne({
           where: { id_so: id_so, is_active: true },
           transaction: t,

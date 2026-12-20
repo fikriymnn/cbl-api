@@ -26,6 +26,10 @@ const TambahBahanPemakaianDefect = require("../../../model/gudangRM/tambahBahanP
 const InformasiKurangQty = require("../../../model/informasiKurangQty/informasiKurangQtyModel");
 const ReportWasteService = require("../../qc/report/service/reportWasteService");
 const MasterWasteKendalaService = require("../../masterData/kodeProduksi/service/masterWasteKendalaService");
+const {
+  prosesBomSaatBuatJo,
+  prosesBomSaatUpdateJo,
+} = require("../bom/service/bomOtomatisService");
 
 const BomController = {
   getJobOrder: async (req, res) => {
@@ -747,6 +751,8 @@ const BomController = {
       jo_mounting,
       next_jo,
       frekuensi,
+      qty_bom,
+      id_bom_template,
     } = req.body;
     const t = await db.transaction();
 
@@ -774,25 +780,6 @@ const BomController = {
           succes: false,
           status_code: 404,
           msg: "Data IO tidak ditemukan",
-        });
-      }
-
-      let checkBom = null;
-      let checkBomPpic = null;
-
-      if (id_so && id_so != "") {
-        checkBom = await BomModel.findOne({
-          where: { id_so: checkData.id },
-        });
-        checkBomPpic = await BomPpicModel.findOne({
-          where: { id_so: checkData.id },
-        });
-      } else {
-        checkBom = await BomModel.findOne({
-          where: { id_io: checkData.id },
-        });
-        checkBomPpic = await BomPpicModel.findOne({
-          where: { id_io: checkData.id },
         });
       }
 
@@ -883,24 +870,16 @@ const BomController = {
         );
       }
 
-      if (checkBom) {
-        await BomModel.update(
-          {
-            id_jo: dataJobOrder.id,
-            no_jo: dataJobOrder.no_jo,
-          },
-          { where: { id: checkBom.id }, transaction: t },
-        );
-      }
-      if (checkBomPpic) {
-        await BomPpicModel.update(
-          {
-            id_jo: dataJobOrder.id,
-            no_jo: dataJobOrder.no_jo,
-          },
-          { where: { id: checkBomPpic.id }, transaction: t },
-        );
-      }
+      // BOM otomatis dari template mounting terpilih (approve otomatis).
+      // Tanpa template / qty_bom: tautkan BOM lama yang belum punya JO.
+      const hasilBom = await prosesBomSaatBuatJo({
+        jo: dataJobOrder,
+        jo_mounting,
+        qty_bom,
+        id_bom_template,
+        id_user: req.user.id,
+        transaction: t,
+      });
 
       //fungsi create tiket jadwal produksi
       let dataSo = null;
@@ -996,13 +975,15 @@ const BomController = {
         status_code: 200,
         msg: "Create Successfully",
         data: dataJobOrder,
+        bom: hasilBom,
       });
     } catch (error) {
       await t.rollback();
       console.log(error);
+      const status = error.status || 400;
       res
-        .status(400)
-        .json({ succes: false, status_code: 400, msg: error.message });
+        .status(status)
+        .json({ succes: false, status_code: status, msg: error.message });
     }
   },
 
@@ -1051,6 +1032,8 @@ const BomController = {
           jo_mounting,
           next_jo,
           frekuensi,
+          qty_bom,
+          id_bom_template,
         } = job_orders[idx];
 
         const isKanban = tipe_jo === "JO KANBAN";
@@ -1083,28 +1066,6 @@ const BomController = {
             status_code: 404,
             msg: `[JO ke-${idx + 1}] Data IO tidak ditemukan`,
           });
-        }
-
-        // ── 2. Cek BOM (skip jika KANBAN) ────────────────────────────────────
-        let checkBom = null;
-        let checkBomPpic = null;
-
-        if (!isKanban) {
-          if (id_so && id_so != "") {
-            checkBom = await BomModel.findOne({
-              where: { id_so: checkData.id },
-            });
-            checkBomPpic = await BomPpicModel.findOne({
-              where: { id_so: checkData.id },
-            });
-          } else {
-            checkBom = await BomModel.findOne({
-              where: { id_io: checkData.id },
-            });
-            checkBomPpic = await BomPpicModel.findOne({
-              where: { id_io: checkData.id },
-            });
-          }
         }
 
         //status, jika kanban langsung masuk history
@@ -1201,20 +1162,23 @@ const BomController = {
           );
         }
 
-        // ── 6. Update BOM & BOM PPIC (skip jika KANBAN) ───────────────────────
+        // ── 6. BOM otomatis dari template (KANBAN dilewati di service) ───────
+        let hasilBom;
+        try {
+          hasilBom = await prosesBomSaatBuatJo({
+            jo: dataJobOrder,
+            jo_mounting,
+            qty_bom,
+            id_bom_template,
+            id_user: req.user.id,
+            transaction: t,
+          });
+        } catch (err) {
+          err.message = `[JO ke-${idx + 1}] ${err.message}`;
+          throw err;
+        }
+
         if (!isKanban) {
-          if (checkBom) {
-            await BomModel.update(
-              { id_jo: dataJobOrder.id, no_jo: dataJobOrder.no_jo },
-              { where: { id: checkBom.id }, transaction: t },
-            );
-          }
-          if (checkBomPpic) {
-            await BomPpicModel.update(
-              { id_jo: dataJobOrder.id, no_jo: dataJobOrder.no_jo },
-              { where: { id: checkBomPpic.id }, transaction: t },
-            );
-          }
 
           // ── 7. Create Tiket Jadwal Produksi (skip jika KANBAN) ─────────────
           let dataSo = null;
@@ -1299,7 +1263,7 @@ const BomController = {
           }
         }
 
-        results.push(dataJobOrder);
+        results.push({ ...dataJobOrder.toJSON(), bom: hasilBom });
       }
 
       await t.commit();
@@ -1312,9 +1276,10 @@ const BomController = {
     } catch (error) {
       await t.rollback();
       console.log(error);
-      return res.status(400).json({
+      const status = error.status || 400;
+      return res.status(status).json({
         succes: false,
-        status_code: 400,
+        status_code: status,
         msg: error.message,
       });
     }
@@ -1496,13 +1461,17 @@ const BomController = {
       next_jo,
       frekuensi,
       jo_mounting,
+      qty_bom,
+      id_bom_template,
     } = req.body;
 
     const t = await db.transaction();
     try {
       const dataJo = await JobOrder.findByPk(_id);
-      if (!dataJo)
+      if (!dataJo) {
+        await t.rollback();
         return res.status(404).json({ msg: "Data JO tidak ditemukan" });
+      }
 
       await JobOrder.update(
         {
@@ -1617,15 +1586,30 @@ const BomController = {
         }
       }
 
+      // BOM otomatis JO dihitung ulang dengan template berlaku terbaru,
+      // selama BOM PPIC-nya belum dibuat. Hasil dikirim agar user cek ulang.
+      const joTerbaru = await JobOrder.findByPk(_id, { transaction: t });
+      const hasilBom = await prosesBomSaatUpdateJo({
+        jo: joTerbaru,
+        qty_bom,
+        id_bom_template,
+        id_user: req.user.id,
+        transaction: t,
+      });
+
       await t.commit();
-      res
-        .status(200)
-        .json({ succes: true, status_code: 200, msg: "Update JO berhasil" });
+      res.status(200).json({
+        succes: true,
+        status_code: 200,
+        msg: "Update JO berhasil",
+        bom: hasilBom,
+      });
     } catch (error) {
       await t.rollback();
+      const status = error.status || 400;
       res
-        .status(400)
-        .json({ succes: false, status_code: 400, msg: error.message });
+        .status(status)
+        .json({ succes: false, status_code: status, msg: error.message });
     }
   },
 
