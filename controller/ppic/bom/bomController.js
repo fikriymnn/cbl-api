@@ -16,6 +16,16 @@ const soModel = require("../../../model/marketing/so/soModel");
 const JobOrder = require("../../../model/ppic/jobOrder/jobOrderModel");
 const { hitungDenganTemplateBerlaku } = require("./service/bomOtomatisService");
 
+// BOM otomatis (dibuat saat JO dibuat) hanya berubah lewat update JO.
+const MSG_BOM_OTOMATIS =
+  "BOM ini dibuat otomatis dari JO dan tidak bisa diubah manual. Ubah qty / mounting lewat update JO";
+const tolakBomOtomatis = async (bom, t, res) => {
+  if (bom?.sumber !== "jo") return false;
+  await t.rollback();
+  res.status(400).json({ succes: false, status_code: 400, msg: MSG_BOM_OTOMATIS });
+  return true;
+};
+
 const BomController = {
   // Preview hasil hitung BOM dari template approved mounting (tanpa menyimpan).
   // Dipakai frontend sebelum create / update JO.
@@ -210,6 +220,12 @@ const BomController = {
       bom_lem,
       lain_lain,
     } = req.body;
+    if (process.env.BOM_WAJIB_TEMPLATE === "true")
+      return res.status(400).json({
+        succes: false,
+        status_code: 400,
+        msg: "BOM dibuat otomatis saat JO dibuat dari template mounting, tidak bisa dibuat manual",
+      });
     const t = await db.transaction();
 
     try {
@@ -486,6 +502,7 @@ const BomController = {
       const dataBom = await BomModel.findByPk(id);
       if (!dataBom)
         return res.status(404).json({ msg: "Data BOM tidak ditemukan" });
+      if (await tolakBomOtomatis(dataBom, t, res)) return;
 
       await dataBom.update(
         {
@@ -670,6 +687,7 @@ const BomController = {
           status_code: 404,
           msg: "Data tidak ditemukan",
         });
+      if (await tolakBomOtomatis(checkData, t, res)) return;
       await BomModel.update(
         {
           status: "requested",
@@ -706,6 +724,7 @@ const BomController = {
           status_code: 404,
           msg: "Data tidak ditemukan",
         });
+      if (await tolakBomOtomatis(checkData, t, res)) return;
       const checkBomPpic = await BomPpicModel.findOne({
         where: { id_bom: _id, is_active: true },
         transaction: t,
@@ -768,6 +787,7 @@ const BomController = {
           status_code: 404,
           msg: "Data tidak ditemukan",
         });
+      if (await tolakBomOtomatis(checkData, t, res)) return;
       await BomModel.update(
         {
           status_proses: "reject kabag",

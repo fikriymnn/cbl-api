@@ -10,7 +10,11 @@ Dokumen ini menjelaskan apa yang perlu dibuat atau diubah di frontend untuk alur
 4. Sebelum create / update JO, frontend menampilkan **preview hasil hitung BOM** supaya user bisa mengecek datanya.
 5. Saat **JO di-update**, BOM milik JO dihitung ulang memakai template approved terbaru, selama BOM PPIC untuk BOM itu belum dibuat. User perlu mengecek ulang hasilnya.
 
-Alur BOM manual (menu BOM) dan BOM PPIC **tidak berubah**.
+Ke depan **tidak ada lagi create maupun edit BOM manual**. BOM hanya dibuat dan diubah lewat JO. Menu BOM cukup untuk melihat BOM; BOM PPIC tetap seperti sekarang.
+
+- **Masa transisi** (flag `BOM_WAJIB_TEMPLATE` mati): create BOM manual masih diterima, supaya alur sekarang tetap jalan selama frontend belum pindah ke alur baru.
+- **Setelah flag dinyalakan:** `POST /ppic/bom` ditolak (400).
+- **BOM otomatis** (`sumber = jo`) selalu ditolak (400) bila diubah lewat `PUT /ppic/bom/:id`, `request`, `approve` atau `reject`. Sembunyikan tombol-tombol itu untuk BOM `sumber = jo`.
 
 ## 2. Status template
 
@@ -271,7 +275,7 @@ Response create JO punya field tambahan `bom` (untuk kanban: `data[i].bom`):
 
 Bila `dibuat: false`, tampilkan `alasan` sebagai info. Alur lama (menautkan BOM manual IO/SO yang belum punya JO) tetap berjalan.
 
-> **Nanti JO akan ditolak tanpa template.** Jika backend menyalakan `BOM_WAJIB_TEMPLATE=true`, create JO tanpa template approved atau tanpa `qty_bom` akan ditolak (400) dengan pesan `alasan` di atas. Siapkan agar form JO menampilkan pesan error tersebut.
+> **Nanti JO akan ditolak tanpa template.** Jika backend menyalakan `BOM_WAJIB_TEMPLATE=true`, create JO tanpa template approved atau tanpa `qty_bom` akan ditolak (400) dengan pesan `alasan` di atas. Create BOM manual (`POST /ppic/bom`) juga ikut ditolak. Siapkan agar form JO menampilkan pesan error tersebut.
 
 ## 6. Update JO: `PUT /ppic/jo/:id`
 
@@ -294,7 +298,7 @@ BOM sekarang punya field tambahan:
 - **`id_bom_template`, `versi_template`**: template yang dipakai.
 - **`qty_pcs`**: qty pcs yang dipakai menghitung.
 
-Tampilkan `sumber` dan `versi_template` di list atau detail BOM. Sebaiknya BOM `sumber = jo` tidak diedit lewat form BOM manual. Ubah lewat update JO supaya qty-nya tetap sesuai rumus.
+Tampilkan `sumber` dan `versi_template` di list atau detail BOM. BOM `sumber = jo` tidak bisa diedit, di-request, di-approve atau di-reject lewat menu BOM; backend menolaknya dengan 400. Perubahan BOM dilakukan lewat update JO: qty dan mounting JO dipakai untuk menghitung ulang BOM dengan template terbaru.
 
 Filter `status_proses` di `GET /ppic/bom` sebelumnya error (500). Sekarang sudah diperbaiki.
 
