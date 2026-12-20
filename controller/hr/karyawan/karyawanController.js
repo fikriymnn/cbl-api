@@ -1,5 +1,9 @@
 const { Op, Sequelize, where } = require("sequelize");
 const bcrypt = require("bcryptjs");
+const {
+  parseDivisiIds,
+  parseIdList,
+} = require("../../../helper/targetDivisiFunction");
 const Karyawan = require("../../../model/hr/karyawanModel");
 const Users = require("../../../model/userModel");
 const KaryawanBiodata = require("../../../model/hr/karyawan/karyawanBiodataModel");
@@ -44,6 +48,8 @@ const karyawanController = {
       tipe_penggajian,
       is_active,
       is_cutoff,
+      id_divisi, // boleh lebih dari satu: ?id_divisi=11,24
+      id_karyawan,
     } = req.query;
     const offset = (parseInt(page) - 1) * parseInt(limit);
     let obj = {};
@@ -64,7 +70,24 @@ const karyawanController = {
     if (tipe_penggajian) obj.tipe_penggajian = tipe_penggajian;
 
     if (id_department) obj2.id_department = id_department;
-    if (divisi_bawahan) obj.id_divisi = { [Op.in]: divisi_bawahan };
+    // divisi_bawahan bisa terkirim sebagai array (?divisi_bawahan[]=2),
+    // string JSON dari /me ("[2,19,24]"), atau dipisah koma ("2,19")
+    if (divisi_bawahan) {
+      const ids = parseDivisiIds(divisi_bawahan);
+      obj.id_divisi = {
+        [Op.in]: ids.length ? ids : (parseIdList(divisi_bawahan) ?? []),
+      };
+    }
+    if (id_divisi) {
+      const ids = parseIdList(id_divisi) ?? [];
+      if (!ids.length)
+        return res.status(400).json({ msg: "id_divisi tidak valid" });
+      // jika divisi_bawahan juga dikirim, ambil irisannya
+      obj.id_divisi = obj.id_divisi
+        ? { [Op.in]: obj.id_divisi[Op.in].filter((id) => ids.includes(id)) }
+        : { [Op.in]: ids };
+    }
+    if (id_karyawan) obj.id_karyawan = id_karyawan;
 
     const startToday = new Date().setHours(0, 0, 0, 0);
     const endToday = new Date().setHours(23, 59, 59, 999);

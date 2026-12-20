@@ -1,4 +1,7 @@
 const { Op, fn, col, literal } = require("sequelize");
+const {
+  tandaiTemplatePerluDicek,
+} = require("../../ppic/bomTemplate/service/bomTemplateService");
 const Io = require("../../../model/marketing/io/ioModel");
 const IoMounting = require("../../../model/marketing/io/ioMountingModel");
 const IoTahapan = require("../../../model/marketing/io/ioTahapanModel");
@@ -863,6 +866,20 @@ const IoController = {
         transaction: t,
       });
 
+      // template BOM approved ditandai perlu dicek jika kertas / coating /
+      // lem / warna mounting berubah dari kalkulasi
+      if (Object.keys(objMounting).length > 0) {
+        const mountingLama = await IoMounting.findAll({
+          where: { id_io: checkData.id },
+          transaction: t,
+        });
+        await tandaiTemplatePerluDicek({
+          mountingLama,
+          dataBaru: objMounting,
+          id_user: req.user.id,
+          transaction: t,
+        });
+      }
       await IoMounting.update(objMounting, {
         where: { id_io: checkData.id },
         transaction: t,
@@ -1363,6 +1380,12 @@ const IoController = {
         },
         { where: { id: _id }, transaction: t }
       );
+      await tandaiTemplatePerluDicek({
+        mountingLama: [checkData],
+        dataBaru: data_mounting,
+        id_user: req.user.id,
+        transaction: t,
+      });
 
       // === Fungsi util untuk update child ===
       async function syncChild(
