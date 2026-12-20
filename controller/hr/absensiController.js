@@ -140,6 +140,9 @@ const AbsensiController = {
     } else if (is_active && is_active == "false") {
       obj.is_active = false;
     }
+    // tanpa filter is_active: karyawan nonaktif (keluar / cut off / non
+    // active) hanya ikut jika masih punya data absen di periode tersebut
+    const sembunyikanNonaktifTanpaData = !obj.hasOwnProperty("is_active");
 
     try {
       const dataPeriode = splitPerMonth(startDate, endDate);
@@ -178,6 +181,7 @@ const AbsensiController = {
         dataKaryawan,
         obj,
         true,
+        sembunyikanNonaktifTanpaData,
       );
 
       res.status(200).json({ data: dataRekap });
@@ -197,6 +201,9 @@ const AbsensiController = {
     } else if (is_active && is_active == "false") {
       obj.is_active = false;
     }
+    // tanpa filter is_active: karyawan nonaktif (keluar / cut off / non
+    // active) hanya ikut jika masih punya data absen di periode tersebut
+    const sembunyikanNonaktifTanpaData = !obj.hasOwnProperty("is_active");
 
     try {
       const dataPeriode = splitPerMonth(startDate, endDate);
@@ -238,6 +245,7 @@ const AbsensiController = {
           dataKaryawan,
           obj,
           false,
+          sembunyikanNonaktifTanpaData,
         );
         dataRekap.push({ ...e, rekapAbsen: rekap });
       }
@@ -249,7 +257,14 @@ const AbsensiController = {
   },
 };
 
-async function getRekapAbsensi(startDate, endDate, dataKaryawan, obj, absen) {
+async function getRekapAbsensi(
+  startDate,
+  endDate,
+  dataKaryawan,
+  obj,
+  absen,
+  sembunyikanNonaktifTanpaData = false,
+) {
   //cuti khusus
   const cutiKhusus = await PengajuanCuti.findAll({
     where: {
@@ -408,6 +423,22 @@ async function getRekapAbsensi(startDate, endDate, dataKaryawan, obj, absen) {
     );
 
     const jumlahHariMangkir = dataMangkir.length;
+
+    // karyawan yang sudah keluar tidak ditampilkan, kecuali di periode
+    // ini masih ada absen / cuti / sakit / izin / mangkir (mis. keluar
+    // di tengah bulan)
+    if (sembunyikanNonaktifTanpaData && !data.is_active) {
+      const adaAbsen = absenResultFilter.some(
+        (absen) => absen.status_absen != "Belum Masuk",
+      );
+      const adaPengajuan =
+        dataCutiKhusus.length ||
+        dataCutiTahunan.length ||
+        dataSakit.length ||
+        dataIzin.length ||
+        dataMangkir.length;
+      if (!adaAbsen && !adaPengajuan) continue;
+    }
 
     if (absen == true) {
       dataResult.push({

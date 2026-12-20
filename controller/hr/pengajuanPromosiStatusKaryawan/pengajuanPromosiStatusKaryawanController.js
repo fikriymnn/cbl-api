@@ -333,7 +333,7 @@ const PengajuanStatusKaryawanController = {
             sisa_cuti: 12,
           },
           {
-            where: { id: dataPengajuanStatusKaryawan.id_karyawan },
+            where: { id_karyawan: dataPengajuanStatusKaryawan.id_karyawan },
             transaction: t,
           }
         );
@@ -348,7 +348,7 @@ const PengajuanStatusKaryawanController = {
             status_active: "keluar",
           },
           {
-            where: { id: dataPengajuanStatusKaryawan.id_karyawan },
+            where: { id_karyawan: dataPengajuanStatusKaryawan.id_karyawan },
             transaction: t,
           }
         );
@@ -359,7 +359,7 @@ const PengajuanStatusKaryawanController = {
             tgl_keluar: tgl_keluar,
           },
           {
-            where: { id: dataPengajuanStatusKaryawan.id_karyawan },
+            where: { id_karyawan: dataPengajuanStatusKaryawan.id_karyawan },
             transaction: t,
           }
         );
