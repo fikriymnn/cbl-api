@@ -303,21 +303,41 @@ Untuk mengubah divisi satu baris saja: `PUT /ncr/department/:id` (`:id` = `data_
 
 `GET /ncr/rekap/divisi`
 
-Jumlah NCR per divisi tujuan, dengan rincian per status.
+Rekap NCR per divisi tujuan dalam satu rentang tanggal, dibagi per bulan, beserta daftar tiketnya. Ada juga rekap keseluruhan (gabungan semua divisi).
 
 | Param | Keterangan |
 |---|---|
-| `start_date`, `end_date` | Format `YYYY-MM-DD`, berdasarkan `tanggal` NCR. Boleh salah satu saja |
+| `start_date`, `end_date` | **Wajib.** Format `YYYY-MM-DD`, berdasarkan `tanggal` NCR. Rentang boleh lebih dari satu bulan |
+| `id_divisi` | Filter divisi, boleh beberapa sekaligus dengan dipisah koma: `?id_divisi=11,24`. Tanpa param ini semua divisi diambil |
+| `divisi_bawahan` | `true`: hanya divisi bawahan user login, aturannya sama dengan 5.2. Bisa digabung dengan `id_divisi` |
 | `tipe_ncr` | `frekuensi`, `qty`, `waktu`, atau `manual` |
 | `status` | Filter satu status |
 | `bagian_tiket` | `incoming` atau `history` |
-| `id_divisi` | Hanya divisi tertentu, boleh dipisah koma: `?id_divisi=11,24` |
-| `divisi_bawahan` | `true`: hanya divisi bawahan user login, aturannya sama dengan 5.2 |
+
+> **Untuk frontend:** isi `start_date` dan `end_date` dengan **bulan berjalan** sebagai default saat halaman dibuka, yaitu tanggal 1 sampai tanggal terakhir bulan ini (contoh Desember 2026: `start_date=2026-12-01&end_date=2026-12-31`). Tanpa keduanya, request ditolak.
+
+Contoh: `GET /ncr/rekap/divisi?start_date=2026-11-01&end_date=2026-12-31&id_divisi=11,24`
 
 ```json
 {
-  "total_ncr": 9,
-  "tanpa_divisi": 1,
+  "start_date": "2026-11-01",
+  "end_date": "2026-12-31",
+  "bulan": ["2026-11", "2026-12"],
+  "keseluruhan": {
+    "total": 9,
+    "per_status": {
+      "menunggu validasi qa": 4,
+      "menunggu validasi mr": 0,
+      "di tolak qa": 0,
+      "di tolak mr": 0,
+      "di teruskan ke capa": 4,
+      "selesai": 1
+    },
+    "per_bulan": [
+      { "bulan": "2026-11", "total": 8, "per_status": { "menunggu validasi qa": 3, "...": 0 } },
+      { "bulan": "2026-12", "total": 1, "per_status": { "menunggu validasi qa": 1, "...": 0 } }
+    ]
+  },
   "data": [
     {
       "id_divisi": 11,
@@ -330,18 +350,65 @@ Jumlah NCR per divisi tujuan, dengan rincian per status.
         "di tolak mr": 0,
         "di teruskan ke capa": 2,
         "selesai": 1
-      }
+      },
+      "per_bulan": [
+        {
+          "bulan": "2026-11",
+          "total": 5,
+          "per_status": { "menunggu validasi qa": 2, "...": 0 },
+          "tiket": []
+        },
+        {
+          "bulan": "2026-12",
+          "total": 1,
+          "per_status": { "menunggu validasi qa": 1, "...": 0 },
+          "tiket": [
+            {
+              "id": 14,
+              "no_ncr": "NCR-0001/CBL/1226",
+              "tanggal": "2026-12-08T07:04:16.000Z",
+              "tipe_ncr": "waktu",
+              "melebihi_batas": false,
+              "kategori_laporan": "Mesin",
+              "status": "menunggu validasi qa",
+              "bagian_tiket": "incoming",
+              "no_jo": "JO-00806/06/2026",
+              "no_io": "IO-00394/05/26",
+              "nama_produk": "Box A",
+              "qty_defect": null,
+              "nama_pelapor": "Nama QC",
+              "catatan_qa": null,
+              "catatan_mr": null,
+              "ketidaksesuaian": [
+                { "id": 18, "ketidaksesuaian": "Isi temuan", "file": null }
+              ]
+            }
+          ]
+        }
+      ]
     }
   ]
 }
 ```
 
-- `data` berisi **semua divisi aktif**, termasuk yang jumlahnya 0, diurutkan dari `total` terbesar. Jika `id_divisi` atau `divisi_bawahan` dikirim, hanya divisi tersebut yang muncul. Divisi nonaktif hanya muncul jika masih punya NCR.
-- NCR dengan dua divisi tujuan dihitung di **kedua** divisi. Karena itu jumlah `total` semua divisi bisa lebih besar dari `total_ncr`, yaitu jumlah NCR unik.
-- `tanpa_divisi`: jumlah NCR yang tujuannya masih department (NCR lama dan NCR dari inspeksi QC). Bernilai `null` jika difilter per divisi.
+(`"...": 0` di contoh hanya penyingkat. Response asli selalu berisi semua status.)
+
+- `bulan` berisi semua bulan dalam rentang, format `YYYY-MM`. `per_bulan`, baik di `keseluruhan` maupun di tiap divisi, selalu berisi semua bulan tersebut dengan urutan yang sama. Bulan tanpa NCR bernilai 0, jadi aman dipakai langsung untuk tabel/grafik.
+- Bulan pertama dan terakhir mengikuti tanggal yang dikirim. Contoh `start_date=2026-11-15` berarti bulan `2026-11` hanya menghitung tanggal 15–30.
+- `data` hanya berisi divisi yang **punya NCR** dalam rentang dan filter, diurutkan dari `total` terbesar. Divisi tanpa NCR tidak muncul.
+- `tiket` ada di tiap `per_bulan` milik divisi, diurutkan dari `tanggal` terbaru. `ketidaksesuaian` hanya berisi poin milik divisi tersebut.
+- NCR dengan dua divisi tujuan muncul di **kedua** divisi. Di `keseluruhan`, NCR tersebut dihitung sekali, jadi jumlah `total` semua divisi bisa lebih besar dari `keseluruhan.total`.
+- NCR yang tujuannya masih department (NCR lama dan NCR dari inspeksi QC) **tidak ikut direkap**.
 - `per_status` selalu berisi enam status di atas. Status lain yang ada di data lama ikut muncul sebagai key tambahan.
-- NCR yang tidak punya tujuan sama sekali tidak dihitung.
-- User tanpa divisi bawahan dengan `divisi_bawahan=true` mendapat `{ "total_ncr": 0, "tanpa_divisi": null, "data": [] }`.
+- User tanpa divisi bawahan dengan `divisi_bawahan=true` mendapat `keseluruhan` bernilai 0 dan `data: []`.
+
+| Kondisi | HTTP | Pesan |
+|---|---|---|
+| `start_date` / `end_date` tidak dikirim | 400 | `start_date dan end_date wajib di isi` |
+| Format bukan `YYYY-MM-DD` | 400 | `format start_date dan end_date harus YYYY-MM-DD` |
+| Tanggal tidak ada (mis. `2026-02-30`) | 400 | `start_date atau end_date bukan tanggal yang valid` |
+| `start_date` > `end_date` | 400 | `start_date tidak boleh lebih besar dari end_date` |
+| `id_divisi` bukan angka | 400 | `id_divisi tidak valid` |
 
 ---
 
@@ -469,6 +536,63 @@ Pengecekan backend hanya untuk nilai `null` atau tidak terkirim, jadi string kos
 | Verifikasi MR | `PUT /capa/verifikasiMr/:id` | `{ "status": "sesuai", "catatan_verifikasi_mr": "..." }` |
 
 Nilai selain `sesuai` dianggap menolak. Gunakan `tidak sesuai`.
+
+### 6.5 Rekap per Divisi
+
+`GET /capa/rekap/divisi`
+
+Bentuk, param, aturan, dan pesan error **sama dengan rekap NCR (5.6)**, dengan perbedaan berikut:
+
+| | Rekap NCR | Rekap CAPA |
+|---|---|---|
+| Tanggal acuan `start_date` / `end_date` dan pembagian bulan | `tanggal` NCR | `tanggal` CAPA (saat CAPA terbentuk) |
+| `tipe_ncr` | Tipe NCR | Tipe NCR asal CAPA |
+| `status` / isi `per_status` | Status NCR | `incoming`, `menunggu verifikasi qa`, `menunggu verifikasi mr`, `di tolak qa`, `di tolak mr`, `di teruskan` |
+| Tiket di banyak divisi | Bisa (satu NCR banyak divisi) | Tidak, satu CAPA satu divisi, jadi jumlah `total` semua divisi = `keseluruhan.total` |
+
+> **Untuk frontend:** sama seperti rekap NCR, default `start_date` dan `end_date` ke bulan berjalan (tanggal 1 sampai tanggal terakhir bulan ini).
+
+Contoh: `GET /capa/rekap/divisi?start_date=2026-12-01&end_date=2026-12-31&id_divisi=11,24`
+
+Isi satu tiket di `data[].per_bulan[].tiket`:
+
+```json
+{
+  "id": 4,
+  "id_ncr": 5,
+  "no_capa": "CAPA-0004/CBL/1126",
+  "no_ncr": "NCR-0005/CBL/1126",
+  "tipe_ncr": "qty",
+  "tanggal": "2026-11-12T06:54:24.000Z",
+  "tanggal_lapor": "2026-11-09T02:16:31.000Z",
+  "kategori_laporan": "Material",
+  "status": "incoming",
+  "bagian_tiket": "incoming",
+  "no_jo": "JO-00806/06/2026",
+  "no_io": "IO-00394/05/26",
+  "nama_produk": "Box A",
+  "nama_pelapor": "Nama QC",
+  "nama_inspektor": null,
+  "catatan_verifikasi_qa": null,
+  "catatan_verifikasi_mr": null,
+  "ketidaksesuaian": [
+    {
+      "id": 4,
+      "ketidaksesuaian": "Isi temuan",
+      "file": null,
+      "analisa_penyebab": null,
+      "tindakan_perbaikan": null,
+      "pencegahan": null,
+      "pencegahan_efektif_dilakukan": null,
+      "tanggal_pencegahan_efektif_dilakukan": null,
+      "keterangan_ketidak_sesuaian": null
+    }
+  ]
+}
+```
+
+- `no_ncr` dan `tipe_ncr` diambil dari NCR asal, bernilai `null` untuk CAPA lama tanpa `id_ncr`.
+- CAPA yang tujuannya masih department (CAPA lama / dari NCR inspeksi QC) **tidak ikut direkap**.
 
 ---
 

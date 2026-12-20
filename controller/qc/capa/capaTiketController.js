@@ -1,11 +1,28 @@
 const CapaTicket = require("../../../model/qc/capa/capaTiketmodel");
 const capaKetidaksesuain = require("../../../model/qc/capa/capaKetidakSesuaianModel");
 const Users = require("../../../model/userModel");
+const NcrTicket = require("../../../model/qc/ncr/ncrTicketModel");
+const db = require("../../../config/database");
 const { Op } = require("sequelize");
 const {
   parseIdList,
   batasiKeDivisiBawahan,
 } = require("../../../helper/targetDivisiFunction");
+const {
+  filterDivisiRekap,
+  rentangTanggalRekap,
+  susunRekapDivisi,
+  rekapKosong,
+} = require("../../../helper/rekapDivisiFunction");
+
+const STATUS_CAPA = [
+  "incoming",
+  "menunggu verifikasi qa",
+  "menunggu verifikasi mr",
+  "di tolak qa",
+  "di tolak mr",
+  "di teruskan",
+];
 
 const userAttributes = { exclude: ["password"] };
 
@@ -32,6 +49,109 @@ const capaInclude = [
 ];
 
 const capaTicketController = {
+  // Rekap CAPA per divisi dalam rentang start_date - end_date (wajib):
+  // jumlah per status, dibagi per bulan, beserta daftar tiketnya, ditambah
+  // rekap keseluruhan. Hanya divisi yang punya CAPA yang ditampilkan. CAPA
+  // yang tujuannya masih department (CAPA lama / dari NCR inspeksi QC)
+  // tidak ikut direkap.
+  getRekapCapaDivisi: async (req, res) => {
+    try {
+      const { tipe_ncr, status, bagian_tiket } = req.query;
+
+      const rentang = rentangTanggalRekap(req.query);
+      if (rentang.error) return res.status(400).json({ msg: rentang.error });
+      const periode = {
+        start_date: rentang.start_date,
+        end_date: rentang.end_date,
+        bulan: rentang.bulan,
+      };
+
+      const divisi = await filterDivisiRekap(req);
+      if (divisi.error) return res.status(400).json({ msg: divisi.error });
+      if (divisi.kosong)
+        return res
+          .status(200)
+          .json({ ...periode, ...rekapKosong(STATUS_CAPA, rentang.bulan) });
+
+      const where = { id_divisi: divisi.whereIdDivisi, tanggal: rentang.where };
+      if (status) where.status = status;
+      if (bagian_tiket) where.bagian_tiket = bagian_tiket;
+      if (tipe_ncr)
+        where.id_ncr = {
+          [Op.in]: db.literal(
+            `(SELECT id FROM \`${NcrTicket.getTableName()}\` WHERE tipe_ncr = ${db.escape(tipe_ncr)})`,
+          ),
+        };
+
+      const capa = await CapaTicket.findAll({
+        where,
+        attributes: [
+          "id",
+          "id_ncr",
+          "no_capa",
+          "id_divisi",
+          "divisi",
+          "tanggal",
+          "tanggal_lapor",
+          "kategori_laporan",
+          "status",
+          "bagian_tiket",
+          "no_jo",
+          "no_io",
+          "nama_produk",
+          "nama_pelapor",
+          "nama_inspektor",
+          "catatan_verifikasi_qa",
+          "catatan_verifikasi_mr",
+        ],
+        include: [
+          {
+            model: capaKetidaksesuain,
+            as: "data_ketidaksesuaian",
+            attributes: { exclude: ["id_capa", "createdAt", "updatedAt"] },
+          },
+        ],
+        order: [
+          ["tanggal", "DESC"],
+          ["id", "DESC"],
+        ],
+      });
+
+      // nomor & tipe NCR asal
+      const idNcr = [...new Set(capa.map((c) => c.id_ncr).filter(Boolean))];
+      const ncr = idNcr.length
+        ? await NcrTicket.findAll({
+            where: { id: idNcr },
+            attributes: ["id", "no_ncr", "tipe_ncr"],
+          })
+        : [];
+      const ncrById = new Map(ncr.map((n) => [n.id, n]));
+
+      const baris = capa.map((c) => {
+        const { id_divisi, divisi: namaDivisi, data_ketidaksesuaian, ...tiket } =
+          c.toJSON();
+        const asal = ncrById.get(c.id_ncr);
+        return {
+          id_divisi,
+          divisi: namaDivisi,
+          tiket: {
+            ...tiket,
+            no_ncr: asal?.no_ncr ?? null,
+            tipe_ncr: asal?.tipe_ncr ?? null,
+            ketidaksesuaian: data_ketidaksesuaian,
+          },
+        };
+      });
+
+      return res.status(200).json({
+        ...periode,
+        ...(await susunRekapDivisi(baris, STATUS_CAPA, rentang.bulan)),
+      });
+    } catch (err) {
+      res.status(500).json({ msg: err.message });
+    }
+  },
+
   getCapaTicket: async (req, res) => {
     try {
       const {

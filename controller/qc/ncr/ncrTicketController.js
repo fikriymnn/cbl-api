@@ -1,6 +1,5 @@
-const { Op, QueryTypes } = require("sequelize");
+const { Op } = require("sequelize");
 const db = require("../../../config/database");
-const MasterDivisi = require("../../../model/masterData/hr/masterDivisiModel");
 const NcrTicket = require("../../../model/qc/ncr/ncrTicketModel");
 const NcrDepartment = require("../../../model/qc/ncr/ncrDepartmentModel");
 const NcrKetidaksesuain = require("../../../model/qc/ncr/ncrKetidaksesuaianModel");
@@ -11,6 +10,12 @@ const {
   parseIdList,
   batasiKeDivisiBawahan,
 } = require("../../../helper/targetDivisiFunction");
+const {
+  filterDivisiRekap,
+  rentangTanggalRekap,
+  susunRekapDivisi,
+  rekapKosong,
+} = require("../../../helper/rekapDivisiFunction");
 
 const userAttributes = { exclude: ["password"] };
 
@@ -52,126 +57,87 @@ const STATUS_NCR = [
 ];
 
 const NcrTicketController = {
-  // Rekap jumlah NCR per divisi tujuan, dengan rincian per status.
-  // NCR dengan dua divisi tujuan dihitung di kedua divisi, jadi jumlah
-  // total per divisi bisa lebih besar dari total_ncr.
+  // Rekap NCR per divisi tujuan dalam rentang start_date - end_date (wajib):
+  // jumlah per status, dibagi per bulan, beserta daftar tiketnya, ditambah
+  // rekap keseluruhan. Hanya divisi yang punya NCR yang ditampilkan. NCR
+  // yang tujuannya masih department (NCR lama / inspeksi QC) tidak ikut.
+  // NCR dengan dua divisi tujuan muncul di kedua divisi, jadi jumlah total
+  // per divisi bisa lebih besar dari keseluruhan.total.
   getRekapNcrDivisi: async (req, res) => {
     try {
-      const {
-        start_date,
-        end_date,
-        tipe_ncr,
-        status,
-        bagian_tiket,
-        id_divisi,
-        divisi_bawahan,
-      } = req.query;
+      const { tipe_ncr, status, bagian_tiket } = req.query;
 
-      let idDivisi = parseIdList(id_divisi) ?? [];
-      if (id_divisi && !idDivisi.length)
-        return res.status(400).json({ msg: "id_divisi tidak valid" });
-      if (divisi_bawahan === "true") {
-        idDivisi = await batasiKeDivisiBawahan(req.user.id, idDivisi, id_divisi);
-        if (!idDivisi.length)
-          return res
-            .status(200)
-            .json({ total_ncr: 0, tanpa_divisi: null, data: [] });
-      }
-      const filterDivisi = idDivisi.length > 0;
+      const rentang = rentangTanggalRekap(req.query);
+      if (rentang.error) return res.status(400).json({ msg: rentang.error });
+      const periode = {
+        start_date: rentang.start_date,
+        end_date: rentang.end_date,
+        bulan: rentang.bulan,
+      };
 
-      const kondisi = [];
-      const replacements = {};
-      if (start_date) {
-        kondisi.push("n.tanggal >= :start_date");
-        replacements.start_date = new Date(
-          new Date(start_date).setHours(0, 0, 0, 0),
-        );
-      }
-      if (end_date) {
-        kondisi.push("n.tanggal <= :end_date");
-        replacements.end_date = new Date(
-          new Date(end_date).setHours(23, 59, 59, 999),
-        );
-      }
-      if (tipe_ncr) {
-        kondisi.push("n.tipe_ncr = :tipe_ncr");
-        replacements.tipe_ncr = tipe_ncr;
-      }
-      if (status) {
-        kondisi.push("n.status = :status");
-        replacements.status = status;
-      }
-      if (bagian_tiket) {
-        kondisi.push("n.bagian_tiket = :bagian_tiket");
-        replacements.bagian_tiket = bagian_tiket;
-      }
-      if (filterDivisi) {
-        kondisi.push("nd.id_divisi IN (:id_divisi)");
-        replacements.id_divisi = idDivisi;
-      }
+      const divisi = await filterDivisiRekap(req);
+      if (divisi.error) return res.status(400).json({ msg: divisi.error });
+      if (divisi.kosong)
+        return res
+          .status(200)
+          .json({ ...periode, ...rekapKosong(STATUS_NCR, rentang.bulan) });
 
-      const from = `FROM \`${NcrDepartment.getTableName()}\` nd
-        JOIN \`${NcrTicket.getTableName()}\` n ON n.id = nd.id_ncr_tiket
-        ${kondisi.length ? `WHERE ${kondisi.join(" AND ")}` : ""}`;
+      const whereNcr = { tanggal: rentang.where };
+      if (tipe_ncr) whereNcr.tipe_ncr = tipe_ncr;
+      if (status) whereNcr.status = status;
+      if (bagian_tiket) whereNcr.bagian_tiket = bagian_tiket;
 
-      // satu NCR hanya punya satu status, jadi jumlah per status bisa
-      // dijumlahkan menjadi total per divisi tanpa hitung ganda
-      const baris = await db.query(
-        `SELECT nd.id_divisi, MAX(nd.divisi) AS divisi, n.status,
-           COUNT(DISTINCT n.id) AS jumlah
-         ${from}
-         GROUP BY nd.id_divisi, n.status`,
-        { replacements, type: QueryTypes.SELECT },
-      );
-      const [{ total }] = await db.query(
-        `SELECT COUNT(DISTINCT n.id) AS total ${from}`,
-        { replacements, type: QueryTypes.SELECT },
-      );
-
-      // semua divisi aktif ikut tampil (jumlah 0 jika belum ada NCR);
-      // jika difilter, hanya divisi yang diminta
-      const masterDivisi = await MasterDivisi.findAll({
-        where: filterDivisi ? { id: idDivisi } : { is_active: true },
-        attributes: ["id", "nama_divisi"],
+      const barisDivisi = await NcrDepartment.findAll({
+        where: { id_divisi: divisi.whereIdDivisi },
+        attributes: ["id", "id_divisi", "divisi"],
+        include: [
+          {
+            model: NcrTicket,
+            as: "data_department",
+            required: true,
+            where: whereNcr,
+            attributes: [
+              "id",
+              "no_ncr",
+              "tanggal",
+              "tipe_ncr",
+              "melebihi_batas",
+              "kategori_laporan",
+              "status",
+              "bagian_tiket",
+              "no_jo",
+              "no_io",
+              "nama_produk",
+              "qty_defect",
+              "nama_pelapor",
+              "catatan_qa",
+              "catatan_mr",
+            ],
+          },
+          {
+            model: NcrKetidaksesuain,
+            as: "data_ketidaksesuaian",
+            attributes: ["id", "ketidaksesuaian", "file"],
+          },
+        ],
+        order: [
+          [{ model: NcrTicket, as: "data_department" }, "tanggal", "DESC"],
+          ["id", "ASC"],
+        ],
       });
 
-      const rekap = new Map();
-      const tambahDivisi = (id, nama) => {
-        if (!rekap.has(id))
-          rekap.set(id, {
-            id_divisi: id,
-            divisi: nama,
-            total: 0,
-            per_status: Object.fromEntries(STATUS_NCR.map((s) => [s, 0])),
-          });
-        return rekap.get(id);
-      };
-      masterDivisi.forEach((d) => tambahDivisi(d.id, d.nama_divisi));
-
-      let tanpaDivisi = 0;
-      for (const b of baris) {
-        const jumlah = Number(b.jumlah);
-        // NCR lama / inspeksi QC: tujuannya masih department
-        if (b.id_divisi == null) {
-          tanpaDivisi += jumlah;
-          continue;
-        }
-        // divisi nonaktif yang masih punya NCR tetap ditampilkan
-        const item = tambahDivisi(b.id_divisi, b.divisi);
-        item.total += jumlah;
-        item.per_status[b.status] = (item.per_status[b.status] ?? 0) + jumlah;
-      }
-
-      const data = [...rekap.values()].sort(
-        (a, b) =>
-          b.total - a.total || String(a.divisi).localeCompare(String(b.divisi)),
-      );
+      const baris = barisDivisi.map((d) => ({
+        id_divisi: d.id_divisi,
+        divisi: d.divisi,
+        tiket: {
+          ...d.data_department.toJSON(),
+          ketidaksesuaian: d.data_ketidaksesuaian.map((k) => k.toJSON()),
+        },
+      }));
 
       return res.status(200).json({
-        total_ncr: Number(total),
-        // tidak relevan jika difilter per divisi
-        tanpa_divisi: filterDivisi ? null : tanpaDivisi,
-        data,
+        ...periode,
+        ...(await susunRekapDivisi(baris, STATUS_NCR, rentang.bulan)),
       });
     } catch (err) {
       res.status(500).json({ msg: err.message });

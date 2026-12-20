@@ -186,12 +186,13 @@ Detailnya ada di [flow-ncr-capa.md](flow-ncr-capa.md) bagian 4a, 5, dan 6. Ringk
 | `POST /ncr` | Body `data_department` diganti `data_divisi: [{ id_divisi, divisi, ketidaksesuaian: [{ ketidaksesuaian }] }]` |
 | `PUT /ncr/:id` | Body `data_department` diganti `data_divisi: [{ id, id_divisi, divisi, data_ketidaksesuaian }]`. Boleh tidak dikirim jika hanya mengubah header |
 | `PUT /ncr/department/:id` | Body sekarang `{ "id_divisi": 11, "divisi": "Maintenance" }`. Path tidak berubah, `:id` = `data_divisi[].id` |
-| `GET /ncr/rekap/divisi` | **Baru.** Jumlah NCR per divisi dengan rincian per status. Detail di flow-ncr-capa.md bagian 5.6 |
+| `GET /ncr/rekap/divisi` | **Baru.** Rekap NCR per divisi dan keseluruhan, dibagi per bulan, dengan daftar tiket. `start_date` & `end_date` **wajib** (default frontend: bulan berjalan). Filter `id_divisi` boleh beberapa sekaligus. Hanya divisi yang punya NCR; NCR department tidak direkap. Detail di flow-ncr-capa.md bagian 5.6 |
+| `GET /capa/rekap/divisi` | **Baru.** Sama seperti rekap NCR, untuk CAPA. Detail di flow-ncr-capa.md bagian 6.5 |
 | `GET /capa/:id?` | Field baru `id_divisi`, `divisi`. Filter baru `id_divisi` (boleh dipisah koma), `divisi`, dan `divisi_bawahan=true` |
 
 ### Filter `divisi_bawahan=true`
 
-Tersedia di `GET /ncr`, `GET /ncr/rekap/divisi`, `GET /capa`, dan `GET /kendalaLkhTiket`. Backend memakai divisi bawahan user login, jadi frontend tidak perlu mengirim daftar id divisi.
+Tersedia di `GET /ncr`, `GET /ncr/rekap/divisi`, `GET /capa`, `GET /capa/rekap/divisi`, dan `GET /kendalaLkhTiket`. Backend memakai divisi bawahan user login, jadi frontend tidak perlu mengirim daftar id divisi.
 
 Contoh untuk NCR:
 
@@ -236,6 +237,6 @@ Saat dokumen ini ditulis, masih ada sekitar 4.000 tiket Kendala LKH berstatus `i
 - [ ] Menu tiket Kendala LKH per divisi: pakai `GET /kendalaLkhTiket?divisi_bawahan=true`, dan kirim cookie login.
 - [ ] NCR: baca `data_divisi`, dan kirim `data_divisi` di create dan update.
 - [ ] Menu NCR per divisi: pakai `GET /ncr?divisi_bawahan=true`.
-- [ ] Rekap NCR per divisi (jika dibutuhkan): pakai `GET /ncr/rekap/divisi`.
+- [ ] Rekap NCR / CAPA per divisi: pakai `GET /ncr/rekap/divisi` dan `GET /capa/rekap/divisi`. `start_date` & `end_date` wajib, beri default bulan berjalan (tanggal 1 sampai akhir bulan ini).
 - [ ] CAPA: tampilkan `divisi`, dan menu CAPA masuk pakai `GET /capa?divisi_bawahan=true`.
 - [ ] Semua tampilan nama tujuan memakai `divisi ?? department`.
