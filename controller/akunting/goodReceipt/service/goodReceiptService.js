@@ -173,7 +173,8 @@ const GoodReceiptService = {
       };
     }
 
-    const qty = (dataIrm.qty_incoming || 0) + (dataIrm.qty_idle || 0);
+    // qty_incoming = total datang, qty_idle sudah termasuk di dalamnya
+    const qty = dataIrm.qty_incoming || 0;
 
     return GoodReceipt.create(
       {
