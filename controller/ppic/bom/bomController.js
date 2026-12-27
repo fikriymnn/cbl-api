@@ -16,6 +16,22 @@ const soModel = require("../../../model/marketing/so/soModel");
 const JobOrder = require("../../../model/ppic/jobOrder/jobOrderModel");
 const { hitungDenganTemplateBerlaku } = require("./service/bomOtomatisService");
 
+// kolom & relasi untuk list BOM (dipakai juga tabel BOM PPIC).
+// tgl_kirim dari SO, sama seperti form BOM PPIC; dari JO kalau BOM tidak punya SO
+const ATTRIBUTES_LIST_BOM = {
+  include: [
+    [
+      fn("COALESCE", col("so.tgl_pengiriman"), col("job_order.tgl_kirim")),
+      "tgl_kirim",
+    ],
+  ],
+};
+const INCLUDE_LIST_BOM = [
+  { model: BomPpicModel, as: "bom_ppic" },
+  { model: soModel, as: "so", attributes: [] },
+  { model: JobOrder, as: "job_order", attributes: [] },
+];
+
 // BOM otomatis (dibuat saat JO dibuat) hanya berubah lewat update JO.
 const MSG_BOM_OTOMATIS =
   "BOM ini dibuat otomatis dari JO dan tidak bisa diubah manual. Ubah qty / mounting lewat update JO";
@@ -60,6 +76,7 @@ const BomController = {
       obj = {
         [Op.or]: [
           { no_bom: { [Op.like]: `%${search}%` } },
+          { no_jo: { [Op.like]: `%${search}%` } },
           { no_io: { [Op.like]: `%${search}%` } },
           { no_so: { [Op.like]: `%${search}%` } },
           { customer: { [Op.like]: `%${search}%` } },
@@ -82,14 +99,10 @@ const BomController = {
       if (page && limit) {
         const length = await BomModel.count({ where: obj });
         const data = await BomModel.findAll({
+          attributes: ATTRIBUTES_LIST_BOM,
           order: [["tgl_pembuatan_bom", "DESC"]],
           limit: parseInt(limit),
-          include: [
-            {
-              model: BomPpicModel,
-              as: "bom_ppic",
-            },
-          ],
+          include: INCLUDE_LIST_BOM,
           offset,
           where: obj,
         });
@@ -158,13 +171,9 @@ const BomController = {
         });
       } else {
         const data = await BomModel.findAll({
+          attributes: ATTRIBUTES_LIST_BOM,
           order: [["tgl_pembuatan_bom", "DESC"]],
-          include: [
-            {
-              model: BomPpicModel,
-              as: "bom_ppic",
-            },
-          ],
+          include: INCLUDE_LIST_BOM,
           where: obj,
         });
         return res.status(200).json({

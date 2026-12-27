@@ -155,7 +155,7 @@ const PurchaseOrderController = {
           id: _id,
           id_approve_kabag: req.user.id,
         });
-      return res.status(200).json(getData);
+      return res.status(getData.status_code || 200).json(getData);
     } catch (error) {
       res.status(500).json({ msg: error.message });
     }
@@ -170,7 +170,7 @@ const PurchaseOrderController = {
           id: _id,
           id_approve_finance: req.user.id,
         });
-      return res.status(200).json(getData);
+      return res.status(getData.status_code || 200).json(getData);
     } catch (error) {
       res.status(500).json({ msg: error.message });
     }
@@ -185,7 +185,7 @@ const PurchaseOrderController = {
           id: _id,
           id_reject_kabag: req.user.id,
         });
-      return res.status(200).json(getData);
+      return res.status(getData.status_code || 200).json(getData);
     } catch (error) {
       res.status(500).json({ msg: error.message });
     }
@@ -200,7 +200,7 @@ const PurchaseOrderController = {
           id: _id,
           id_reject_finance: req.user.id,
         });
-      return res.status(200).json(getData);
+      return res.status(getData.status_code || 200).json(getData);
     } catch (error) {
       res.status(500).json({ msg: error.message });
     }

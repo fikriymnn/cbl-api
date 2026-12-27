@@ -126,6 +126,15 @@ const BomController = {
               model: TiketJadwalProduksi,
               as: "tiket_jadwal_produksi",
             },
+            {
+              // no bom untuk tabel jo history
+              model: BomModel,
+              as: "bom",
+              attributes: ["id", "id_jo", "no_bom"],
+              where: { is_active: true },
+              required: false,
+              separate: true,
+            },
           ],
           offset,
           where: obj,

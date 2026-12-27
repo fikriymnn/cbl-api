@@ -19,6 +19,7 @@ const {
   urutIsiTemplate,
 } = require("../../bom/service/bomOtomatisService");
 const { RUMUS_LEM, RUMUS_COATING } = require("../../bom/service/bomKalkulasiService");
+const { bulatKeAtas2Desimal } = require("../../../../helper/pembulatanFunction");
 
 const STATUS_TERBUKA = ["draft", "requested", "rejected"];
 const userAttr = ["id", "nama"];
@@ -74,6 +75,10 @@ const MODEL_ISI = {
 
 const arr = (v) => (Array.isArray(v) ? v : []);
 
+// persentase tinta disimpan maksimal 2 angka di belakang koma, dibulatkan ke atas
+const persentaseTinta = (d) =>
+  kosong(d?.persentase_tinta) ? null : bulatKeAtas2Desimal(d.persentase_tinta);
+
 const validasiIsi = (isi) => {
   // rumus kosong diterima saat simpan draft (item NON COATING / NON LEM, atau
   // isi yang disalin dari BOM lama dengan rumus coating versi sebelumnya).
@@ -91,9 +96,11 @@ const validasiIsi = (isi) => {
         `rumus_lem "${l.rumus_lem}" tidak valid (${Object.keys(RUMUS_LEM).join(", ")} atau kosong)`,
       );
   for (const t of arr(isi.bom_tinta)) {
-    const total = arr(t.tinta_detail).reduce(
-      (s, d) => s + (Number(d.persentase_tinta) || 0),
-      0,
+    // total dibulatkan juga, penjumlahan float bisa jadi 100.00000000000001
+    const total = Number(
+      arr(t.tinta_detail)
+        .reduce((s, d) => s + (persentaseTinta(d) || 0), 0)
+        .toFixed(2),
     );
     if (total > 100)
       throw galat(
@@ -148,6 +155,7 @@ const simpanIsiTemplate = async (idTemplate, isi, transaction) => {
     );
     const detail = arr(t.tinta_detail).map((d) => ({
       ...pilih(d, KOLOM.tinta_detail),
+      persentase_tinta: persentaseTinta(d),
       id_bom_template_tinta: baris.id,
     }));
     if (detail.length) await BomTemplateTintaDetail.bulkCreate(detail, opt);

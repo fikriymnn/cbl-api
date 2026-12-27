@@ -282,7 +282,7 @@ const OutstandingStockRawMaterialService = {
           sumber_mutasi: "booking jo",
           id_user: id_user,
           id_jo_booking: existingData.id_jo,
-          no_jo_booking: existingData.no_jo_booking,
+          no_jo_booking: existingData.no_jo,
           transaction: t,
         });
 

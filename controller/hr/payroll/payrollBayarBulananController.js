@@ -7,6 +7,7 @@ const PayrollBulananDetail = require("../../../model/hr/payroll/payrollBulananDe
 const MasterDepartment = require("../../../model/masterData/hr/masterDeprtmentModel");
 
 const db = require("../../../config/database");
+const { bulatRatusan } = require("../../../helper/pembulatanFunction");
 
 const PayrollBayarController = {
   getPayrollBayarBulanan: async (req, res) => {
@@ -267,7 +268,13 @@ const PayrollBayarController = {
   },
 
   addDetailPayrollBayarBulanan: async (req, res) => {
-    const { id_payroll_bulanan, jumlah, label, nilai, total, tipe } = req.body;
+    const { id_payroll_bulanan, jumlah, label, nilai, tipe } = req.body;
+
+    if (!Number.isFinite(parseFloat(req.body.total)))
+      return res.status(400).json({ msg: "total harus berupa angka" });
+
+    // item dibulatkan ke ratusan supaya rincian dan subtotal tetap cocok
+    const total = bulatRatusan(parseFloat(req.body.total));
 
     const t = await db.transaction();
 
@@ -299,7 +306,7 @@ const PayrollBayarController = {
         await PayrollBulanan.update(
           {
             total_potongan: Sequelize.literal(`total_potongan + ${total}`),
-            sub_total_upah: Sequelize.literal(`sub_total_upah - ${total}`),
+            sub_total_upah: Sequelize.literal(`ROUND(sub_total_upah - ${total}, -2)`),
           },
           {
             where: {
@@ -311,7 +318,7 @@ const PayrollBayarController = {
       } else if (tipe === "bayaran") {
         await PayrollBulanan.update(
           {
-            sub_total_upah: Sequelize.literal(`sub_total_upah + ${total}`),
+            sub_total_upah: Sequelize.literal(`ROUND(sub_total_upah + ${total}, -2)`),
           },
           {
             where: {
@@ -356,6 +363,9 @@ const PayrollBayarController = {
           .json({ msg: "Data payroll bulanan detail tidak ditemukan" });
       }
 
+      // item lama bisa belum bulat, jadi subtotalnya dibulatkan lagi di bawah
+      const totalItem = Number(checkDataPayrollBulananDetail.total) || 0;
+
       await PayrollBulananDetail.destroy({
         where: { id: id_payroll_bulanan_detail },
         transaction: t,
@@ -365,10 +375,10 @@ const PayrollBayarController = {
         await PayrollBulanan.update(
           {
             total_potongan: Sequelize.literal(
-              `total_potongan - ${checkDataPayrollBulananDetail.total}`,
+              `total_potongan - ${totalItem}`,
             ),
             sub_total_upah: Sequelize.literal(
-              `sub_total_upah + ${checkDataPayrollBulananDetail.total}`,
+              `ROUND(sub_total_upah + ${totalItem}, -2)`,
             ),
           },
           {
@@ -382,7 +392,7 @@ const PayrollBayarController = {
         await PayrollBulanan.update(
           {
             sub_total_upah: Sequelize.literal(
-              `sub_total_upah - ${checkDataPayrollBulananDetail.total}`,
+              `ROUND(sub_total_upah - ${totalItem}, -2)`,
             ),
           },
           {

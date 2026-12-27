@@ -10,6 +10,9 @@ const MutasiBarangRawMaterialService = require("../../../gudangRM/mutasiBarangRa
 const GudangRawMaterialBookingService = require("../../../gudangRM/gudangRawMaterialBooking/service/gudangRawMaterialBookingService");
 const GudangRawMaterialStockService = require("../../../gudangRM/gudangRawMaterialStock/service/gudangRawMaterialStockService");
 const GoodReceiptService = require("../../../akunting/goodReceipt/service/goodReceiptService");
+const {
+  getKonversiGudang,
+} = require("../../../../helper/konversiSatuanBarangFunction");
 // NOTE: sesuaikan path require di atas dengan lokasi file model/service kamu yang sebenarnya.
 
 const IncomingRawMaterialService = {
@@ -267,6 +270,21 @@ const IncomingRawMaterialService = {
         };
       }
 
+      // qty_incoming = total barang datang, qty_idle bagian dari qty_incoming
+      const itemIdleLebih = items.find(
+        (item) =>
+          !item.id_purchase_order_booking_item &&
+          Number(item.qty_idle || 0) > Number(item.qty_incoming || 0),
+      );
+      if (itemIdleLebih) {
+        if (!transaction) await t.rollback();
+        return {
+          status_code: 400,
+          success: false,
+          message: `qty idle (${itemIdleLebih.qty_idle}) tidak boleh melebihi qty datang (${itemIdleLebih.qty_incoming || 0})`,
+        };
+      }
+
       const itemJoIds = items
         .filter((item) => item.id_purchase_order_item_jo)
         .map((item) => item.id_purchase_order_item_jo);
@@ -373,6 +391,10 @@ const IncomingRawMaterialService = {
   // + buat data good receipt (list gr akunting) dengan vendor dari PO / PO booking
   // PO biasa: update PurchaseOrderItemJo: status_qc "approve qc", qty_terkirim += qty_incoming,
   // qty_sisa -= qty_incoming, dan jika qty_terkirim sudah >= qty_po maka status_po "done"
+  // qty_incoming = total datang (termasuk qty_idle), yang masuk gudang:
+  // - gudang booking jo = qty_incoming - qty_idle
+  // - gudang stock      = qty_idle
+  // qty di PO tetap satuan beli, qty masuk gudang & mutasi dikonversi ke satuan inventory
   // PO booking: lihat approveIncomingBooking
   approveIncomingRawMaterialService: async ({
     id,
@@ -402,6 +424,18 @@ const IncomingRawMaterialService = {
           status_code: 404,
           success: false,
           message: "Data Incoming Raw Material Tidak Ditemukan",
+        };
+      }
+
+      if (
+        !dataIrm.id_purchase_order_booking_item &&
+        (dataIrm.qty_idle || 0) > (dataIrm.qty_incoming || 0)
+      ) {
+        if (!transaction) await t.rollback();
+        return {
+          status_code: 400,
+          success: false,
+          message: `qty idle (${dataIrm.qty_idle}) tidak boleh melebihi qty datang (${dataIrm.qty_incoming || 0})`,
         };
       }
 
@@ -462,17 +496,27 @@ const IncomingRawMaterialService = {
         });
       }
 
-      if (dataIrm.qty_incoming > 0) {
+      const konversi = await getKonversiGudang({
+        id_item: dataIrm.purchase_order_item_jo.id_item,
+        satuan: dataIrm.purchase_order_item_jo.satuan,
+        transaction: t,
+      });
+      const qtyGudangBooking = konversi.toQtyGudang(
+        (dataIrm.qty_incoming || 0) - (dataIrm.qty_idle || 0),
+      );
+      const qtyGudangStock = konversi.toQtyGudang(dataIrm.qty_idle);
+
+      if (qtyGudangBooking > 0) {
         //masuk gudang booking
         const createGudangBooking =
           await GudangRawMaterialBookingService.createGudangRawMaterialBookingService(
             {
               id_jo: dataIrm.purchase_order_item_jo.id_jo,
               id_item: dataIrm.purchase_order_item_jo.id_item,
-              qty: dataIrm.qty_incoming,
+              qty: qtyGudangBooking,
               rencana_cetak: dataIrm.purchase_order_item_jo.rencana_cetak,
               tipe_barang: dataIrm.purchase_order_item_jo.tipe_barang,
-              satuan: dataIrm.purchase_order_item_jo.satuan,
+              satuan: konversi.satuan,
               transaction: t,
             },
           );
@@ -492,7 +536,7 @@ const IncomingRawMaterialService = {
               id_item: dataIrm.purchase_order_item_jo.id_item,
               id_user: id_approve,
               id_jo_booking: dataIrm.purchase_order_item_jo.id_jo,
-              jumlah_qty: dataIrm.qty_incoming,
+              jumlah_qty: qtyGudangBooking,
               type_mutasi: "masuk",
               sumber_mutasi: "normal",
               note: note || null,
@@ -512,15 +556,15 @@ const IncomingRawMaterialService = {
         }
       }
 
-      if (dataIrm.qty_idle > 0) {
+      if (qtyGudangStock > 0) {
         //masuk gudang Stock
         const createGudangStock =
           await GudangRawMaterialStockService.createGudangRawMaterialStockService(
             {
               id_item: dataIrm.purchase_order_item_jo.id_item,
-              qty: dataIrm.qty_idle,
+              qty: qtyGudangStock,
               tipe_barang: dataIrm.purchase_order_item_jo.tipe_barang,
-              satuan: dataIrm.purchase_order_item_jo.satuan,
+              satuan: konversi.satuan,
               id_user: id_approve,
               sumber_mutasi: "idle",
               no_surat_jalan: dataIrm.no_surat_jalan || null,
@@ -542,7 +586,7 @@ const IncomingRawMaterialService = {
               id_item: dataIrm.purchase_order_item_jo.id_item,
               id_user: id_approve,
               id_jo_booking: null,
-              jumlah_qty: dataIrm.qty_idle,
+              jumlah_qty: qtyGudangStock,
               type_mutasi: "masuk",
               sumber_mutasi: "idle",
               note: note || null,
@@ -644,7 +688,8 @@ const IncomingRawMaterialService = {
 // approve incoming dari PO booking:
 // - update PurchaseOrderBookingItem: status_qc "approve qc", qty_terkirim += qty_incoming,
 //   qty_sisa -= qty_incoming, jika qty_terkirim >= qty_beli maka status_po "done"
-// - semua qty_incoming masuk gudang stock (tanpa jo) + mutasi barang raw material
+// - semua qty_incoming masuk gudang stock (tanpa jo) + mutasi barang raw material,
+//   dikonversi ke satuan inventory master barang
 const approveIncomingBooking = async ({ dataIrm, id_approve, note, t }) => {
   const itemBooking = dataIrm.purchase_order_booking_item;
   if (!itemBooking) {
@@ -676,13 +721,20 @@ const approveIncomingBooking = async ({ dataIrm, id_approve, note, t }) => {
 
   if (qtyIncoming <= 0) return;
 
+  const konversi = await getKonversiGudang({
+    id_item: itemBooking.id_item,
+    satuan: itemBooking.satuan,
+    transaction: t,
+  });
+  const qtyGudangStock = konversi.toQtyGudang(qtyIncoming);
+
   //masuk gudang Stock
   const createGudangStock =
     await GudangRawMaterialStockService.createGudangRawMaterialStockService({
       id_item: itemBooking.id_item,
-      qty: qtyIncoming,
+      qty: qtyGudangStock,
       tipe_barang: itemBooking.tipe_barang,
-      satuan: itemBooking.satuan,
+      satuan: konversi.satuan,
       id_user: id_approve,
       sumber_mutasi: "po booking",
       no_surat_jalan: dataIrm.no_surat_jalan || null,
@@ -704,7 +756,7 @@ const approveIncomingBooking = async ({ dataIrm, id_approve, note, t }) => {
       id_item: itemBooking.id_item,
       id_user: id_approve,
       id_jo_booking: null,
-      jumlah_qty: qtyIncoming,
+      jumlah_qty: qtyGudangStock,
       type_mutasi: "masuk",
       sumber_mutasi: "po booking",
       note: note || null,

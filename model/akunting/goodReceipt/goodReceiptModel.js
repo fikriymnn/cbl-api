@@ -132,7 +132,7 @@ const GoodReceipt = db.define(
       allowNull: true,
       defaultValue: 0,
     },
-    // qty yang ditagihkan = qty_incoming + qty_idle
+    // qty yang ditagihkan = qty_incoming (total datang, sudah termasuk qty_idle)
     qty: {
       type: DataTypes.DOUBLE,
       allowNull: true,

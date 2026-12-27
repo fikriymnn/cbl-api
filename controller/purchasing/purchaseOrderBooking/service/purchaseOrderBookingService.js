@@ -5,6 +5,12 @@ const PurchaseOrderBookingItem = require("../../../../model/purchasing/purchaseO
 const MasterBarang = require("../../../../model/masterData/barang/masterBarangModel");
 const Users = require("../../../../model/userModel");
 const PurchaseOrderService = require("../../purchaseOrder/service/purchaseOrderService");
+const {
+  filterMultiNilai,
+} = require("../../../../helper/filterMultiNilaiFunction");
+const {
+  validasiStatusPo,
+} = require("../../../../helper/validasiStatusPoFunction");
 
 const includePurchaseOrderBooking = () => [
   {
@@ -143,7 +149,9 @@ const PurchaseOrderBookingService = {
     }
     if (id_vendor) obj.id_vendor = id_vendor;
     if (status) obj.status = status;
-    if (status_tiket) obj.status_tiket = status_tiket;
+    // bisa lebih dari satu, contoh "history,request finance"
+    const filterStatusTiket = filterMultiNilai(status_tiket);
+    if (filterStatusTiket) obj.status_tiket = filterStatusTiket;
     if (status_po) obj.status_po = status_po;
 
     if (hasPoDateRange) {
@@ -567,6 +575,8 @@ const PurchaseOrderBookingService = {
         status: "request finance",
         status_tiket: "request finance",
       },
+      statusWajib: "request kabag",
+      aksi: "approve kabag",
       message: "approve kabag success",
       transaction,
     }),
@@ -584,6 +594,8 @@ const PurchaseOrderBookingService = {
         status: "approve finance",
         status_tiket: "history",
       },
+      statusWajib: "request finance",
+      aksi: "approve finance",
       message: "approve finance success",
       transaction,
     }),
@@ -601,6 +613,8 @@ const PurchaseOrderBookingService = {
         status: "reject kabag",
         status_tiket: "draft",
       },
+      statusWajib: "request kabag",
+      aksi: "reject kabag",
       message: "reject kabag success",
       transaction,
     }),
@@ -618,6 +632,8 @@ const PurchaseOrderBookingService = {
         status: "reject finance",
         status_tiket: "draft",
       },
+      statusWajib: "request finance",
+      aksi: "reject finance",
       message: "reject finance success",
       transaction,
     }),
@@ -668,12 +684,17 @@ const PurchaseOrderBookingService = {
 const updateStatusPurchaseOrderBooking = async ({
   id,
   payload,
+  statusWajib = null, // diisi untuk approve / reject
+  aksi,
   message,
   transaction = null,
 }) => {
   const t = transaction || (await db.transaction());
   try {
-    const dataPo = await PurchaseOrderBooking.findByPk(id, { transaction: t });
+    const dataPo = await PurchaseOrderBooking.findByPk(id, {
+      transaction: t,
+      lock: t.LOCK.UPDATE,
+    });
     if (!dataPo) {
       if (!transaction) await t.rollback();
       return {
@@ -681,6 +702,13 @@ const updateStatusPurchaseOrderBooking = async ({
         success: false,
         message: "Data Purchase Order Booking Tidak Ditemukan",
       };
+    }
+
+    const statusTidakSesuai =
+      statusWajib && validasiStatusPo({ dataPo, statusWajib, aksi });
+    if (statusTidakSesuai) {
+      if (!transaction) await t.rollback();
+      return statusTidakSesuai;
     }
 
     await PurchaseOrderBooking.update(payload, {

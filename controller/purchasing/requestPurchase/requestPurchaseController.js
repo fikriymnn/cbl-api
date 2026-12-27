@@ -22,6 +22,7 @@ const RequestPurchasingController = {
       status,
       tipe_barang,
       id_item,
+      no_jo,
     } = req.query;
 
     try {
@@ -44,6 +45,7 @@ const RequestPurchasingController = {
         status: status,
         tipe_barang: tipe_barang,
         id_item: id_item,
+        no_jo: no_jo,
       });
       return res.status(200).json(getData);
     } catch (error) {
