@@ -5,6 +5,55 @@ const JobOrder = require("../../../../model/ppic/jobOrder/jobOrderModel");
 const MasterBarang = require("../../../../model/masterData/barang/masterBarangModel");
 const Users = require("../../../../model/userModel");
 
+// customer & produk diambil dari jo booking (mutasi tanpa jo -> null)
+const ATTRIBUTE_CUSTOMER_PRODUK = [
+  [Sequelize.col("jo_booking.customer"), "customer"],
+  [Sequelize.col("jo_booking.produk"), "produk"],
+];
+
+// join ke jo booking tanpa ikut mengambil kolomnya, dipakai untuk filter & kolom customer / produk
+const INCLUDE_JO_FILTER = [
+  { model: JobOrder, as: "jo_booking", attributes: [], required: false },
+];
+
+// filter mutasi, query yang memakainya wajib include jo_booking
+const buildWhereMutasi = ({
+  start_date,
+  end_date,
+  search,
+  id_item,
+  id_jo_booking,
+  customer,
+  produk,
+  sumber_mutasi,
+  type_mutasi,
+}) => {
+  const obj = {};
+  if (search) {
+    obj[Op.or] = [
+      { kode_barang: { [Op.like]: `%${search}%` } },
+      { nama_barang: { [Op.like]: `%${search}%` } },
+      { no_jo_booking: { [Op.like]: `%${search}%` } },
+      { "$jo_booking.customer$": { [Op.like]: `%${search}%` } },
+      { "$jo_booking.produk$": { [Op.like]: `%${search}%` } },
+    ];
+  }
+  if (id_item) obj.id_item = id_item;
+  if (id_jo_booking) obj.id_jo_booking = id_jo_booking;
+  if (customer)
+    obj["$jo_booking.customer$"] = { [Op.like]: `%${customer}%` };
+  if (produk) obj["$jo_booking.produk$"] = { [Op.like]: `%${produk}%` };
+  if (sumber_mutasi) obj.sumber_mutasi = sumber_mutasi;
+  if (type_mutasi) obj.type_mutasi = type_mutasi;
+
+  if (start_date && end_date) {
+    const startDate = new Date(start_date).setHours(0, 0, 0, 0);
+    const endDate = new Date(end_date).setHours(23, 59, 59, 999);
+    obj.createdAt = { [Op.between]: [startDate, endDate] };
+  }
+  return obj;
+};
+
 const MutasiBarangRawMaterialService = {
   getMutasiBarangRawMaterialService: async ({
     id,
@@ -15,34 +64,31 @@ const MutasiBarangRawMaterialService = {
     search,
     id_item,
     id_jo_booking,
+    customer,
+    produk,
     sumber_mutasi,
     type_mutasi,
   }) => {
     const offset = (parseInt(page) - 1) * parseInt(limit);
-    let obj = {};
-    if (search) {
-      obj = {
-        [Op.or]: [
-          { kode_barang: { [Op.like]: `%${search}%` } },
-          { nama_barang: { [Op.like]: `%${search}%` } },
-          { no_jo_booking: { [Op.like]: `%${search}%` } },
-        ],
-      };
-    }
-    if (id_item) obj.id_item = id_item;
-    if (id_jo_booking) obj.id_jo_booking = id_jo_booking;
-    if (sumber_mutasi) obj.sumber_mutasi = sumber_mutasi;
-    if (type_mutasi) obj.type_mutasi = type_mutasi;
-
-    if (start_date && end_date) {
-      const startDate = new Date(start_date).setHours(0, 0, 0, 0);
-      const endDate = new Date(end_date).setHours(23, 59, 59, 999);
-      obj.createdAt = { [Op.between]: [startDate, endDate] };
-    }
+    const obj = buildWhereMutasi({
+      start_date,
+      end_date,
+      search,
+      id_item,
+      id_jo_booking,
+      customer,
+      produk,
+      sumber_mutasi,
+      type_mutasi,
+    });
     try {
       if (page && limit) {
-        const length = await MutasiBarangRawMaterial.count({ where: obj });
+        const length = await MutasiBarangRawMaterial.count({
+          where: obj,
+          include: INCLUDE_JO_FILTER,
+        });
         const data = await MutasiBarangRawMaterial.findAll({
+          attributes: { include: ATTRIBUTE_CUSTOMER_PRODUK },
           order: [["createdAt", "DESC"]],
           limit: parseInt(limit),
           offset,
@@ -66,6 +112,7 @@ const MutasiBarangRawMaterialService = {
         };
       } else if (id) {
         const data = await MutasiBarangRawMaterial.findByPk(id, {
+          attributes: { include: ATTRIBUTE_CUSTOMER_PRODUK },
           include: [
             {
               model: MasterBarang,
@@ -84,6 +131,7 @@ const MutasiBarangRawMaterialService = {
         };
       } else {
         const data = await MutasiBarangRawMaterial.findAll({
+          attributes: { include: ATTRIBUTE_CUSTOMER_PRODUK },
           order: [["createdAt", "DESC"]],
           where: obj,
           include: [
@@ -112,42 +160,43 @@ const MutasiBarangRawMaterialService = {
     }
   },
 
+  // mutasi dikelompokkan per item, pagination dihitung per item
+  // with_detail "false" -> data_mutasi tidak diambil (hanya total + jumlah_mutasi),
+  // detail diambil terpisah per item lewat getMutasiBarangRawMaterialService (id_item + page + limit).
+  // default tetap mengirim semua detail supaya frontend lama tidak berubah
   getMutasiBarangRawMaterialByItem: async ({
     page = "1",
     limit = "2",
     start_date,
     end_date,
     search,
+    id_item,
+    id_jo_booking,
+    customer,
+    produk,
     sumber_mutasi,
     type_mutasi,
+    with_detail = "true",
   }) => {
     const offset = (parseInt(page) - 1) * parseInt(limit);
-    let whereObj = {};
-
-    if (search) {
-      whereObj = {
-        [Op.or]: [
-          { kode_barang: { [Op.like]: `%${search}%` } },
-          { nama_barang: { [Op.like]: `%${search}%` } },
-          { no_jo_booking: { [Op.like]: `%${search}%` } },
-        ],
-      };
-    }
-
-    if (start_date && end_date) {
-      const startDate = new Date(start_date).setHours(0, 0, 0, 0);
-      const endDate = new Date(end_date).setHours(23, 59, 59, 999);
-      whereObj.createdAt = { [Op.between]: [startDate, endDate] };
-    }
-
-    if (sumber_mutasi) whereObj.sumber_mutasi = sumber_mutasi;
-
-    if (type_mutasi) whereObj.type_mutasi = type_mutasi;
+    const isWithDetail = String(with_detail) !== "false";
+    const whereObj = buildWhereMutasi({
+      start_date,
+      end_date,
+      search,
+      id_item,
+      id_jo_booking,
+      customer,
+      produk,
+      sumber_mutasi,
+      type_mutasi,
+    });
 
     try {
       // Hitung total distinct id_item untuk pagination
       const totalGroups = await MutasiBarangRawMaterial.count({
         where: whereObj,
+        include: INCLUDE_JO_FILTER,
         distinct: true,
         col: "id_item",
       });
@@ -176,10 +225,26 @@ const MutasiBarangRawMaterialService = {
             ),
             "jumlah_qty_keluar",
           ],
+          [
+            Sequelize.fn(
+              "COUNT",
+              Sequelize.col("mutasi_barang_raw_material.id"),
+            ),
+            "jumlah_mutasi",
+          ],
         ],
         where: whereObj,
+        include: INCLUDE_JO_FILTER,
         group: ["id_item", "kode_barang", "nama_barang"],
-        order: [[Sequelize.fn("MAX", Sequelize.col("createdAt")), "DESC"]],
+        order: [
+          [
+            Sequelize.fn(
+              "MAX",
+              Sequelize.col("mutasi_barang_raw_material.createdAt"),
+            ),
+            "DESC",
+          ],
+        ],
         limit: parseInt(limit),
         offset,
         raw: true,
@@ -188,14 +253,18 @@ const MutasiBarangRawMaterialService = {
       // Ambil detail mutasi berdasarkan id_item yang ada di halaman ini
       const idItemList = groupedData.map((item) => item.id_item);
 
-      const detailData = await MutasiBarangRawMaterial.findAll({
-        where: {
-          ...whereObj,
-          id_item: { [Op.in]: idItemList },
-        },
-        order: [["createdAt", "DESC"]],
-        raw: true,
-      });
+      const detailData = isWithDetail
+        ? await MutasiBarangRawMaterial.findAll({
+            attributes: { include: ATTRIBUTE_CUSTOMER_PRODUK },
+            where: {
+              ...whereObj,
+              id_item: { [Op.in]: idItemList },
+            },
+            include: INCLUDE_JO_FILTER,
+            order: [["createdAt", "DESC"]],
+            raw: true,
+          })
+        : [];
 
       // Gabungkan grouped data dengan detail mutasi
       const data = groupedData.map((group) => {
@@ -209,6 +278,7 @@ const MutasiBarangRawMaterialService = {
           nama_barang: group.nama_barang,
           jumlah_qty_masuk: parseFloat(group.jumlah_qty_masuk) || 0,
           jumlah_qty_keluar: parseFloat(group.jumlah_qty_keluar) || 0,
+          jumlah_mutasi: Number(group.jumlah_mutasi) || 0,
           data_mutasi,
         };
       });

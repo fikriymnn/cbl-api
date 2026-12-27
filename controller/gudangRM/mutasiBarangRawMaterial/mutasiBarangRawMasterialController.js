@@ -12,6 +12,8 @@ const MutasiBarangRawMaterialController = {
       search,
       id_item,
       id_jo_booking,
+      customer,
+      produk,
       sumber_mutasi,
       type_mutasi,
     } = req.query;
@@ -27,6 +29,8 @@ const MutasiBarangRawMaterialController = {
           search: search,
           id_item: id_item,
           id_jo_booking: id_jo_booking,
+          customer: customer,
+          produk: produk,
           sumber_mutasi: sumber_mutasi,
           type_mutasi: type_mutasi,
         });
@@ -44,8 +48,13 @@ const MutasiBarangRawMaterialController = {
       start_date,
       end_date,
       search,
+      id_item,
+      id_jo_booking,
+      customer,
+      produk,
       sumber_mutasi,
       type_mutasi,
+      with_detail,
     } = req.query;
 
     try {
@@ -57,8 +66,13 @@ const MutasiBarangRawMaterialController = {
           start_date: start_date,
           end_date: end_date,
           search: search,
+          id_item: id_item,
+          id_jo_booking: id_jo_booking,
+          customer: customer,
+          produk: produk,
           sumber_mutasi: sumber_mutasi,
           type_mutasi: type_mutasi,
+          with_detail: with_detail,
         });
       return res.status(200).json(getData);
     } catch (error) {
