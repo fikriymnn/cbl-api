@@ -77,7 +77,7 @@ draft ──request──► request kabag ──approveKabag──► request f
 
 Endpoint request/approve/reject/close **tidak butuh body**. User diambil dari token.
 
-> Backend **tidak memvalidasi** status saat transisi (misal approve finance tetap jalan walau status masih `draft`). FE wajib menampilkan tombol sesuai status:
+> Backend **menolak approve/reject** (HTTP 400 dengan `message`) jika status PO tidak sesuai tahapnya. Berlaku untuk PO Booking dan PO biasa. **Request** dan **Close PO** belum divalidasi. FE tetap wajib menampilkan tombol sesuai status:
 > - `draft` / `reject kabag` / `reject finance` → tombol **Edit** & **Request**
 > - `request kabag` → **Approve Kabag** / **Reject Kabag**
 > - `request finance` → **Approve Finance** / **Reject Finance**
@@ -248,6 +248,8 @@ Aturan:
 - PO Booking dan PO biasa boleh dicampur dalam satu request.
 - Untuk PO Booking: `id_purchase_order_booking` diisi otomatis oleh backend. `qty_idle` selalu dipaksa `0`, jadi **sembunyikan input qty idle** di form booking.
 - Setelah create: incoming `status = incoming`, `status_ticket = incoming`; item booking `status_qc = request qc`.
+- `qty_incoming` = **total barang datang**, dan `qty_idle` adalah **bagian dari** `qty_incoming` (bukan tambahan). Contoh: datang 300, idle 20 → gudang booking JO 280, gudang stock 20. `qty_idle` tidak boleh melebihi `qty_incoming` (backend menolak dengan pesan error).
+- Semua qty di form incoming memakai **satuan beli (PO)**. Konversi ke satuan gudang dilakukan backend saat approve, FE tidak perlu mengalikan.
 - Backend **tidak membatasi** `qty_incoming` terhadap `qty_sisa`. FE sebaiknya memberi peringatan jika `qty_incoming > qty_sisa`.
 
 ### 4.4 List Incoming
@@ -285,7 +287,17 @@ Tampilkan tombol hanya jika `status = incoming`. Backend tidak mencegah approve 
    - `qty_terkirim += qty_incoming`
    - `qty_sisa -= qty_incoming`
    - jika `qty_terkirim >= qty_beli` → `status_po = done`
-3. Seluruh `qty_incoming` masuk **gudang stock** + tercatat di mutasi barang (`type_mutasi: masuk`, `sumber_mutasi: po booking`).
+3. Seluruh `qty_incoming` (setelah dikonversi ke satuan inventory) masuk **gudang stock** + tercatat di mutasi barang (`type_mutasi: masuk`, `sumber_mutasi: po booking`).
+
+**Efek Approve untuk PO biasa:**
+1. Item jo: `qty_terkirim += qty_incoming`, `qty_sisa -= qty_incoming`, `qty_idle += qty_idle` (satuan beli).
+2. **Gudang booking JO** bertambah `qty_incoming - qty_idle`, **gudang stock** bertambah `qty_idle` (keduanya setelah dikonversi).
+3. Good receipt (tagihan) memakai `qty_incoming` saja, karena idle sudah termasuk di dalamnya.
+
+**Konversi satuan saat masuk gudang:**
+- `qty gudang = qty PO × inventory_convert` dari master barang, dan `satuan` gudang = satuan inventory. Contoh: 10 RIM × 500 = 5000 LP.
+- **Tidak dikonversi** (qty dan satuan sama dengan PO) jika satuan beli atau satuan inventory belum diisi ("Unknown Unit"), atau `inventory_convert` kosong / 0.
+- Berlaku juga saat PO biasa approve finance memindahkan `qty_booking` dari gudang stock ke gudang booking.
 
 **Efek Reject:**
 - Incoming → `status = reject qc`, `status_ticket = history`.

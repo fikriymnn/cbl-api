@@ -15,6 +15,15 @@ const MasterBarang = require("../../../../model/masterData/barang/masterBarangMo
 const MasterVendor = require("../../../../model/masterData/marketing/masterVendorModel");
 const Users = require("../../../../model/userModel");
 const RequestPurchase = require("../../../../model/purchasing/requestPurchase/requestPurchaseModel");
+const {
+  getKonversiGudang,
+} = require("../../../../helper/konversiSatuanBarangFunction");
+const {
+  filterMultiNilai,
+} = require("../../../../helper/filterMultiNilaiFunction");
+const {
+  validasiStatusPo,
+} = require("../../../../helper/validasiStatusPoFunction");
 
 const PurchaseOrderService = {
   // 🔢 generate nomor PO berikutnya, format: 0713/CBL/072026
@@ -149,7 +158,9 @@ const PurchaseOrderService = {
     if (id_vendor) obj.id_vendor = id_vendor;
     if (id_bom_ppic) obj.id_bom_ppic = id_bom_ppic;
     if (status) obj.status = status;
-    if (status_tiket) obj.status_tiket = status_tiket;
+    // bisa lebih dari satu, contoh "history,request finance"
+    const filterStatusTiket = filterMultiNilai(status_tiket);
+    if (filterStatusTiket) obj.status_tiket = filterStatusTiket;
     if (status_po) obj.status_po = status_po;
 
     if (start_date_po && end_date_po) {
@@ -787,7 +798,10 @@ const PurchaseOrderService = {
   }) => {
     const t = transaction || (await db.transaction());
     try {
-      const dataPo = await PurchaseOrder.findByPk(id);
+      const dataPo = await PurchaseOrder.findByPk(id, {
+        transaction: t,
+        lock: t.LOCK.UPDATE,
+      });
       if (!dataPo) {
         if (!transaction) await t.rollback();
         return {
@@ -795,6 +809,16 @@ const PurchaseOrderService = {
           success: false,
           message: "Data Purchase Order Tidak Ditemukan",
         };
+      }
+
+      const statusTidakSesuai = validasiStatusPo({
+        dataPo,
+        statusWajib: "request kabag",
+        aksi: "approve kabag",
+      });
+      if (statusTidakSesuai) {
+        if (!transaction) await t.rollback();
+        return statusTidakSesuai;
       }
 
       await PurchaseOrder.update(
@@ -826,7 +850,10 @@ const PurchaseOrderService = {
   }) => {
     const t = transaction || (await db.transaction());
     try {
-      const dataPo = await PurchaseOrder.findByPk(id);
+      const dataPo = await PurchaseOrder.findByPk(id, {
+        transaction: t,
+        lock: t.LOCK.UPDATE,
+      });
       if (!dataPo) {
         if (!transaction) await t.rollback();
         return {
@@ -834,6 +861,16 @@ const PurchaseOrderService = {
           success: false,
           message: "Data Purchase Order Tidak Ditemukan",
         };
+      }
+
+      const statusTidakSesuai = validasiStatusPo({
+        dataPo,
+        statusWajib: "request finance",
+        aksi: "approve finance",
+      });
+      if (statusTidakSesuai) {
+        if (!transaction) await t.rollback();
+        return statusTidakSesuai;
       }
 
       await PurchaseOrder.update(
@@ -857,15 +894,23 @@ const PurchaseOrderService = {
       });
 
       for (const itemJo of itemJoBooking) {
+        // qty_booking satuan beli (PO), stock gudang satuan inventory
+        const konversi = await getKonversiGudang({
+          id_item: itemJo.id_item,
+          satuan: itemJo.satuan,
+          transaction: t,
+        });
+        const qtyGudang = konversi.toQtyGudang(itemJo.qty_booking);
+
         const createGudangBooking =
           await GudangRawMaterialBookingService.createGudangRawMaterialBookingService(
             {
               id_jo: itemJo.id_jo,
               id_item: itemJo.id_item,
-              qty: itemJo.qty_booking,
+              qty: qtyGudang,
               rencana_cetak: itemJo.rencana_cetak,
               tipe_barang: itemJo.tipe_barang,
-              satuan: itemJo.satuan,
+              satuan: konversi.satuan,
               transaction: t,
             },
           );
@@ -876,7 +921,7 @@ const PurchaseOrderService = {
         const useGudangStock =
           await GudangRawMaterialStockService.useGudangRawMaterialStockService({
             id_item: itemJo.id_item,
-            qty: itemJo.qty_booking,
+            qty: qtyGudang,
             sumber_mutasi: "booking jo",
             id_user: id_approve_finance,
             id_jo_booking: itemJo.id_jo,
@@ -927,7 +972,10 @@ const PurchaseOrderService = {
   }) => {
     const t = transaction || (await db.transaction());
     try {
-      const dataPo = await PurchaseOrder.findByPk(id);
+      const dataPo = await PurchaseOrder.findByPk(id, {
+        transaction: t,
+        lock: t.LOCK.UPDATE,
+      });
       if (!dataPo) {
         if (!transaction) await t.rollback();
         return {
@@ -935,6 +983,16 @@ const PurchaseOrderService = {
           success: false,
           message: "Data Purchase Order Tidak Ditemukan",
         };
+      }
+
+      const statusTidakSesuai = validasiStatusPo({
+        dataPo,
+        statusWajib: "request kabag",
+        aksi: "reject kabag",
+      });
+      if (statusTidakSesuai) {
+        if (!transaction) await t.rollback();
+        return statusTidakSesuai;
       }
 
       await PurchaseOrder.update(
@@ -966,7 +1024,10 @@ const PurchaseOrderService = {
   }) => {
     const t = transaction || (await db.transaction());
     try {
-      const dataPo = await PurchaseOrder.findByPk(id);
+      const dataPo = await PurchaseOrder.findByPk(id, {
+        transaction: t,
+        lock: t.LOCK.UPDATE,
+      });
       if (!dataPo) {
         if (!transaction) await t.rollback();
         return {
@@ -974,6 +1035,16 @@ const PurchaseOrderService = {
           success: false,
           message: "Data Purchase Order Tidak Ditemukan",
         };
+      }
+
+      const statusTidakSesuai = validasiStatusPo({
+        dataPo,
+        statusWajib: "request finance",
+        aksi: "reject finance",
+      });
+      if (statusTidakSesuai) {
+        if (!transaction) await t.rollback();
+        return statusTidakSesuai;
       }
 
       await PurchaseOrder.update(

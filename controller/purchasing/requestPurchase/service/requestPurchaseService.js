@@ -21,6 +21,9 @@ const BomPpicCoatingModel = require("../../../../model/ppic/bomPpic/bomPpicCoati
 const BomPpicLemModel = require("../../../../model/ppic/bomPpic/bomPpicLemModel");
 const BomPpicUserAction = require("../../../../model/ppic/bomPpic/bomPpicUserActionModel");
 const BomPpicLainLain = require("../../../../model/ppic/bomPpic/bomPpicLainLainModel");
+const {
+  filterMultiNilai,
+} = require("../../../../helper/filterMultiNilaiFunction");
 
 /**
  * Helper: mapping data BomPpic (plain object) -> array data siap insert RequestPurchase.
@@ -151,6 +154,7 @@ const RequestPurchaseService = {
     status,
     tipe_barang,
     id_item,
+    no_jo,
   }) => {
     const offset = (parseInt(page) - 1) * parseInt(limit);
     let obj = {};
@@ -166,7 +170,9 @@ const RequestPurchaseService = {
           { no_jo: { [Op.like]: `%${search}%` } },
           { nama_item: { [Op.like]: `%${search}%` } },
           { tipe_barang: { [Op.like]: `%${search}%` } },
-          { produk: { [Op.like]: `%${search}%` } },
+          // nama_item sering kosong, layar menampilkan nama dari master barang
+          { "$detail_item.nama_barang$": { [Op.like]: `%${search}%` } },
+          { "$detail_item.kode_barang$": { [Op.like]: `%${search}%` } },
         ],
       };
     }
@@ -176,10 +182,10 @@ const RequestPurchaseService = {
     if (id_customer) obj.id_customer = id_customer;
     if (id_produk) obj.id_produk = id_produk;
     if (status) obj.status = status;
-    if (tipe_barang)
-      obj.tipe_barang = {
-        [Op.in]: tipe_barang,
-      };
+    if (no_jo) obj.no_jo = { [Op.like]: `%${no_jo}%` };
+    // satu nilai, dipisah koma, atau array
+    const filterTipeBarang = filterMultiNilai(tipe_barang);
+    if (filterTipeBarang) obj.tipe_barang = filterTipeBarang;
 
     if (id_item) {
       let idItemArray;
@@ -228,9 +234,18 @@ const RequestPurchaseService = {
     }
 
     obj.is_active = true;
+
+    // join ke master barang tanpa ikut mengambil kolomnya, dipakai untuk search
+    const includeSearch = [
+      { model: MasterBarang, as: "detail_item", attributes: [] },
+    ];
+
     try {
       if (page && limit) {
-        const length = await RequestPurchaseModel.count({ where: obj });
+        const length = await RequestPurchaseModel.count({
+          where: obj,
+          include: includeSearch,
+        });
         const data = await RequestPurchaseModel.findAll({
           order: [["createdAt", "DESC"]],
           limit: parseInt(limit),
@@ -271,6 +286,7 @@ const RequestPurchaseService = {
         const data = await RequestPurchaseModel.findAll({
           order: [["createdAt", "DESC"]],
           where: obj,
+          include: includeSearch,
         });
         return {
           status: 200,
