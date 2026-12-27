@@ -257,6 +257,28 @@ const AbsensiController = {
   },
 };
 
+// aturannya sama dengan rekap HR di frontend (hitungLemburSpl):
+// hanya absen "tidak dengan SPL" yang jam lembur absennya lebih dari 0
+function hitungLemburTanpaSpl(dataAbsen) {
+  const hasil = {
+    jam_lembur_biasa_tanpa_spl: 0,
+    jumlah_hari_lembur_biasa_tanpa_spl: 0,
+    jam_lembur_libur_tanpa_spl: 0,
+    jumlah_hari_lembur_libur_tanpa_spl: 0,
+  };
+
+  dataAbsen.forEach((absen) => {
+    const jam = Number(absen.jam_lembur_absen) || 0;
+    if (absen.status_lembur_spl !== "tidak dengan SPL" || jam <= 0) return;
+
+    const jenis = absen.jenis_hari_masuk == "Libur" ? "libur" : "biasa";
+    hasil[`jam_lembur_${jenis}_tanpa_spl`] += jam;
+    hasil[`jumlah_hari_lembur_${jenis}_tanpa_spl`] += 1;
+  });
+
+  return hasil;
+}
+
 async function getRekapAbsensi(
   startDate,
   endDate,
@@ -372,6 +394,9 @@ async function getRekapAbsensi(
     );
     const totalLemburLiburJam = lemburLiburJam - lemburLiburIstirahatJam;
 
+    //untuk lembur tanpa SPL (informasi saja, tidak masuk jam lembur di atas)
+    const lemburTanpaSpl = hitungLemburTanpaSpl(absenResultFilter);
+
     //untuk mencari data terlambat (kata terlambat di tambah spasi ujungnya karena hasil formatnya seperti itu)
     const dataTerlambat = absenResultFilter.filter(
       (absen) =>
@@ -451,6 +476,7 @@ async function getRekapAbsensi(
         jabatan: data.jabatan == null ? null : data.jabatan.nama_jabatan,
         jam_lembur_biasa: totalLemburBiasaJam,
         jam_lembur_libur: totalLemburLiburJam,
+        ...lemburTanpaSpl,
         jumlah_hari_terlambat: dataTerlambat.length,
         jumlah_hari_cuti_khusus: jumlahHariCutiKhusus,
         jumlah_hari_cuti_tahunan: jumlahHariCutiTahunan,
@@ -475,6 +501,7 @@ async function getRekapAbsensi(
         jabatan: data.jabatan == null ? null : data.jabatan.nama_jabatan,
         jam_lembur_biasa: totalLemburBiasaJam,
         jam_lembur_libur: totalLemburLiburJam,
+        ...lemburTanpaSpl,
         jumlah_hari_terlambat: dataTerlambat.length,
         jumlah_hari_cuti_khusus: jumlahHariCutiKhusus,
         jumlah_hari_cuti_tahunan: jumlahHariCutiTahunan,

@@ -21,6 +21,7 @@ const {
 const {
   validasiTipeKaryawanBulanan,
 } = require("../../../helper/payrollBulananHelper");
+const { bulatRatusan } = require("../../../helper/pembulatanFunction");
 
 const payrollController = {
   getPayroll: async (req, res) => {
@@ -968,8 +969,7 @@ const hitungPayroll = async (
           }
           summaryPayroll.rincian[item.label].jumlah += item.jumlah;
           summaryPayroll.rincian[item.label].nilai = item.nilai;
-          summaryPayroll.rincian[item.label].total =
-            summaryPayroll.rincian[item.label].jumlah * item.nilai;
+          summaryPayroll.rincian[item.label].total += item.total;
           summaryPayroll.total += item.total;
           summaryPayroll.sub_total += item.total;
         }
@@ -980,18 +980,18 @@ const hitungPayroll = async (
     }),
   );
 
-  //pembulatan bayaran dua digit terakhir
-  const pembulatanSubTotal = pembulatanAngka(summaryPayroll.sub_total);
-  summaryPayroll.sub_total = pembulatanSubTotal.nilai;
-  summaryPayroll.pembulatan = pembulatanSubTotal.pembulatan;
-
-  const pembulatanTotal = pembulatanAngka(summaryPayroll.total);
-  summaryPayroll.total = pembulatanTotal.nilai;
-
   // Ubah rincian summaryPayroll menjadi array
   summaryPayroll.rincian = Object.entries(summaryPayroll.rincian).map(
     ([label, { jumlah, nilai, total }]) => ({ label, jumlah, nilai, total }),
   );
+
+  // yang dibulatkan itemnya, lalu total dijumlah dari item yang sudah bulat,
+  // supaya rincian dan total selalu cocok
+  const totalBayaran =
+    bulatkanItem(summaryPayroll.rincian) +
+    bulatkanItem(summaryPayroll.upahHarianSakit);
+  const totalPotongan = bulatkanItem(summaryPayroll.potongan);
+  terapkanTotalBulat(summaryPayroll, totalBayaran, totalBayaran, totalPotongan);
 
   return { summaryPayroll, detailAbsensi };
 };
@@ -1192,13 +1192,21 @@ const hitungPayrollBulanan = async (data, dataKaryawan) => {
       return { ...absen, payroll };
     }),
   );
-  //pembulatan bayaran dua digit terakhir
-  const pembulatanSubTotal = pembulatanAngka(summaryPayroll.sub_total);
-  summaryPayroll.sub_total = pembulatanSubTotal.nilai;
-  summaryPayroll.pembulatan = pembulatanSubTotal.pembulatan;
-
-  const pembulatanTotal = pembulatanAngka(summaryPayroll.total);
-  summaryPayroll.total = pembulatanTotal.nilai;
+  // yang dibulatkan itemnya, lalu total dijumlah dari item yang sudah bulat,
+  // supaya rincian dan total selalu cocok
+  const totalPotongan =
+    bulatkanItem(summaryPayroll.potonganSakit) +
+    bulatkanItem(summaryPayroll.potonganIzin) +
+    bulatkanItem(summaryPayroll.potonganMangkir) +
+    bulatkanItem(summaryPayroll.potongan) +
+    bulatkanItem(summaryPayroll.potongan_terlambat);
+  const totalGaji = bulatRatusan(gajiBulanan);
+  terapkanTotalBulat(
+    summaryPayroll,
+    totalGaji,
+    totalGaji + summaryPayroll.tmk,
+    totalPotongan,
+  );
 
   return { summaryPayroll, detailAbsensi };
 };
@@ -1228,23 +1236,26 @@ function getMonthName(monthString) {
   }
 }
 
-// Fungsi untuk membulatkan sesuai aturan
-function pembulatanAngka(angka) {
-  // Ambil dua digit terakhir
-  const duaDigitTerakhir = angka % 100;
+// bulatkan total tiap item ke ratusan terdekat, return jumlah semua item
+function bulatkanItem(items) {
+  return items.reduce((jumlah, item) => {
+    item.total = bulatRatusan(item.total);
+    return jumlah + item.total;
+  }, 0);
+}
 
-  // Jika dua digit terakhir adalah 00, tidak perlu pembulatan
-  if (duaDigitTerakhir === 0) {
-    return { nilai: angka, pembulatan: false };
-  }
+// isi total, total_potongan & sub_total dari item yang sudah dibulatkan.
+// cicilan pinjaman sengaja tidak dibulatkan karena mengurangi sisa pinjaman.
+function terapkanTotalBulat(summaryPayroll, total, pendapatan, totalPotongan) {
+  const subTotalAsli = summaryPayroll.sub_total;
+  const cicilan = summaryPayroll.potonganPinjaman?.jumlah_cicilan || 0;
 
-  // Tentukan hasil pembulatan
-  let hasil =
-    duaDigitTerakhir >= 50
-      ? angka + (100 - duaDigitTerakhir) // Dibulatkan ke atas
-      : angka - duaDigitTerakhir; // Dibulatkan ke bawah
-
-  return { nilai: hasil, pembulatan: hasil !== angka };
+  summaryPayroll.total = total;
+  summaryPayroll.total_potongan = totalPotongan + cicilan;
+  summaryPayroll.sub_total = bulatRatusan(
+    pendapatan - summaryPayroll.total_potongan,
+  );
+  summaryPayroll.pembulatan = summaryPayroll.sub_total !== subTotalAsli;
 }
 
 function hitungTahunDari(tahun) {
