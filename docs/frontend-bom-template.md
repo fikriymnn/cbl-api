@@ -139,7 +139,19 @@ Nilai yang diterima:
   - Kasus ini muncul bila isi disalin dari BOM lama. BOM lama memakai rumus coating versi sebelumnya, sehingga `rumus_coating`-nya null. Template harus memakai rumus yang sekarang.
   - Di preview, item seperti ini menghasilkan qty 0 dengan `peringatan` "rumus ... belum dipilih". Tandai item tersebut di form supaya user melengkapinya.
 - Poliban yang namanya mengandung "NON POLIBAN": qty 0 tanpa peringatan.
-- Total `persentase_tinta` per warna tidak boleh lebih dari 100.
+- `persentase_tinta` disimpan maksimal 2 angka di belakang koma, dibulatkan **ke atas** oleh backend (5,543 menjadi 5,55). Total per warna, setelah dibulatkan, tidak boleh lebih dari 100.
+- **Sisa persentase di form** (`TambahDetailTintaModal.tsx` dan total di `BOMTintaTab.tsx`) perlu dibulatkan di frontend. JavaScript menghasilkan `100 - (0.6 + 93.86) = 5.540000000000006`. Pakai fungsi ini untuk nilai yang diketik, total, dan sisa:
+
+  ```ts
+  // toFixed(6) wajib: tanpa itu 5.540000000000006 naik jadi 5.55 dan totalnya 100,01%
+  const bulatKeAtas2 = (n: number) =>
+    Math.ceil(Number((n * 100).toFixed(6))) / 100;
+
+  const totalPersentase = bulatKeAtas2(details.reduce((s, d) => s + d.persentase_tinta, 0));
+  const remainingPersentase = bulatKeAtas2(100 - totalPersentase);
+  // saat submit
+  const totalAfter = bulatKeAtas2(currentPersentase + bulatKeAtas2(formData.persentase_tinta));
+  ```
 - `lain_lain.qty` adalah qty tetap. Nilainya tidak dikali qty pcs, sama seperti sekarang.
 
 Field yang diisi per bagian. Semua `id_*` barang diambil dari `GET /master/barang` dengan filter yang sama seperti modal BOM sekarang. Field yang tidak ada di tabel diabaikan backend.

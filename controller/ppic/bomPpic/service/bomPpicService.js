@@ -138,7 +138,8 @@ const BomPpicService = {
     if (search) {
       obj = {
         [Op.or]: [
-          { no_bom_ppic_ppic: { [Op.like]: `%${search}%` } },
+          { no_bom_ppic: { [Op.like]: `%${search}%` } },
+          { no_jo: { [Op.like]: `%${search}%` } },
           { no_io: { [Op.like]: `%${search}%` } },
           { no_so: { [Op.like]: `%${search}%` } },
           { no_bom: { [Op.like]: `%${search}%` } },
