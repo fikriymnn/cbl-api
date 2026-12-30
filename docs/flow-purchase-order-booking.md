@@ -105,7 +105,8 @@ Query yang didukung:
 | `start_date_po` + `end_date_po` | Filter tanggal PO (berpasangan) |
 | `start_date_kirim` + `end_date_kirim` | Filter tanggal kirim (berpasangan) |
 | `search` | Cari `no_purchase_order` / `nama_vendor` |
-| `id_vendor`, `status`, `status_tiket`, `status_po` | Filter |
+| `id_vendor`, `status`, `status_tiket` | Filter |
+| `status_po` | List dengan `page` & `limit`: PO yang punya item berstatus itu (`progress` / `done`). Tanpa pagination: status header PO. Detail `:id`: `items` hanya yang berstatus itu |
 | `sort_by` | `createdAt` \| `tgl_po` \| `tgl_kirim` \| `no_purchase_order` |
 | `sort_order` | `ASC` \| `DESC` (default `DESC`) |
 
@@ -203,7 +204,7 @@ Ambil PO Booking yang sudah **approve finance** dan masih `status_po = progress`
 GET /purchasing/purchaseOrderBooking?page=1&limit=10&status=approve finance&status_po=progress
 ```
 
-Lalu tampilkan `items` yang `status_po = progress` beserta `qty_sisa` (qty yang belum datang).
+Lalu ambil item yang belum selesai lewat `GET /purchasing/purchaseOrderBooking/:id?status_po=progress`, tampilkan beserta `qty_sisa` (qty yang belum datang).
 
 ### 4.3 Create Incoming (bulk)
 

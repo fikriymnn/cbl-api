@@ -24,6 +24,9 @@ const {
 const {
   validasiStatusPo,
 } = require("../../../../helper/validasiStatusPoFunction");
+const {
+  filterPoByStatusItem,
+} = require("../../../../helper/filterStatusPoItemFunction");
 
 const PurchaseOrderService = {
   // 🔢 generate nomor PO berikutnya, format: 0713/CBL/072026
@@ -161,7 +164,20 @@ const PurchaseOrderService = {
     // bisa lebih dari satu, contoh "history,request finance"
     const filterStatusTiket = filterMultiNilai(status_tiket);
     if (filterStatusTiket) obj.status_tiket = filterStatusTiket;
-    if (status_po) obj.status_po = status_po;
+    if (status_po) {
+      // list ber-pagination (Outstanding PO) mencari dari status item,
+      // tanpa pagination (Monitoring PO / rekap) tetap status header PO
+      Object.assign(
+        obj,
+        hasPagination
+          ? filterPoByStatusItem({
+              status_po,
+              tabelItem: "purchase_order_item_jo",
+              foreignKey: "id_purchase_order",
+            })
+          : { status_po },
+      );
+    }
 
     if (start_date_po && end_date_po) {
       const startDate = new Date(start_date_po).setHours(0, 0, 0, 0);
@@ -297,7 +313,8 @@ const PurchaseOrderService = {
             {
               model: PurchaseOrderItemJo,
               as: "items_jo",
-              where: { is_active: true },
+              // status_po diisi = hanya item jo yang berstatus itu
+              where: { is_active: true, ...(status_po && { status_po }) },
               required: false,
               include: [
                 {

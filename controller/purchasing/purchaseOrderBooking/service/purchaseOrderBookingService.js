@@ -11,12 +11,16 @@ const {
 const {
   validasiStatusPo,
 } = require("../../../../helper/validasiStatusPoFunction");
+const {
+  filterPoByStatusItem,
+} = require("../../../../helper/filterStatusPoItemFunction");
 
-const includePurchaseOrderBooking = () => [
+// status_po diisi = hanya items yang berstatus itu
+const includePurchaseOrderBooking = ({ status_po } = {}) => [
   {
     model: PurchaseOrderBookingItem,
     as: "items",
-    where: { is_active: true },
+    where: { is_active: true, ...(status_po && { status_po }) },
     required: false,
     include: [
       {
@@ -152,7 +156,20 @@ const PurchaseOrderBookingService = {
     // bisa lebih dari satu, contoh "history,request finance"
     const filterStatusTiket = filterMultiNilai(status_tiket);
     if (filterStatusTiket) obj.status_tiket = filterStatusTiket;
-    if (status_po) obj.status_po = status_po;
+    if (status_po) {
+      // list ber-pagination (Outstanding PO) mencari dari status item,
+      // tanpa pagination (Monitoring PO / rekap) tetap status header PO
+      Object.assign(
+        obj,
+        hasPagination
+          ? filterPoByStatusItem({
+              status_po,
+              tabelItem: "purchase_order_booking_item",
+              foreignKey: "id_purchase_order_booking",
+            })
+          : { status_po },
+      );
+    }
 
     if (hasPoDateRange) {
       const startDate = new Date(start_date_po).setHours(0, 0, 0, 0);
@@ -218,7 +235,7 @@ const PurchaseOrderBookingService = {
         };
       } else if (hasId) {
         const data = await PurchaseOrderBooking.findByPk(id, {
-          include: includePurchaseOrderBooking(),
+          include: includePurchaseOrderBooking({ status_po }),
         });
         return {
           status: 200,
