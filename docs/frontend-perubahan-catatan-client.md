@@ -87,6 +87,17 @@ Field sudah ada di `items_jo` pada `GET /purchasing/purchaseOrder` dan `GET /pur
 
 Contoh: Qty JO 125 dan Qty PO 500, maka Qty Idle 375.
 
+**Filter `status_po`** (`progress` untuk Outstanding, `done` untuk Riwayat), berlaku untuk `purchaseOrder` dan `purchaseOrderBooking`:
+
+| Request | Hasil |
+|---|---|
+| `GET /purchasing/purchaseOrder/:id?status_po=...` | `items_jo` hanya item berstatus itu (`items` di PO Booking) |
+| List dengan `page` + `limit` | PO yang punya minimal satu item berstatus itu. PO yang sebagian datang muncul di kedua tab |
+| List tanpa `page` + `limit` (Monitoring PO) | Tetap status header PO, tidak berubah |
+
+- PO yang dibatalkan tidak muncul di kedua tab. PO yang sedang menunggu cancel hanya muncul di Riwayat, jika ada item yang sudah selesai.
+- Outstanding Stock (`GET /rm/outstandingStock`): `status=incoming` untuk Outstanding, `status_ticket=history` untuk Riwayat. **Wajib:** di `GudangRM/OutstandingStock.tsx` ganti param `status_tiket` menjadi `status_ticket`. Ejaan `status_tiket` diabaikan backend, sehingga Riwayat menampilkan semua data.
+
 ## 7. Mutasi Barang RM
 
 Layar lama tetap jalan. Semua param di bawah opsional dan bisa digabung.
